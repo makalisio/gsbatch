@@ -24,8 +24,8 @@ import org.makalisio.gsbatch.core.model.WriterConfig;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.batch.core.step.tasklet.Tasklet;
-import org.springframework.batch.item.ItemProcessor;
-import org.springframework.batch.item.ItemWriter;
+import org.springframework.batch.infrastructure.item.ItemProcessor;
+import org.springframework.batch.infrastructure.item.ItemWriter;
 import org.springframework.context.ApplicationContext;
 
 import static org.assertj.core.api.Assertions.*;

@@ -9,13 +9,13 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.5.16</version>
+        <version>4.2.1</version>
         <relativePath/>
     </parent>
 
     <groupId>org.makalisio</groupId>
     <artifactId>gsbatch</artifactId>
-    <version>1.0.1-SNAPSHOT</version>
+    <version>2.0.0-SNAPSHOT</version>
     <name>gsbatch</name>
     <description>Generic Spring Batch ingestion core framework</description>
     <packaging>jar</packaging>
@@ -46,21 +46,13 @@
              s'était produit après la montée du parent de 3.4.7 à 3.5.16 :
              spring-framework, jackson, logback et snakeyaml étaient figés à
              leurs versions de l'époque). -->
-        <!-- GHSA-wwpq-f5c3-7hvx / CVE-2026-40973: Spring Boot predictable temp directory (patch: 3.5.14) -->
-        <spring.boot.version>3.5.16</spring.boot.version>
+        <spring.boot.version>4.2.1</spring.boot.version>
         <!-- Dependabot #26-#32 (jackson-databind: Path/FileSystemProvider, PolymorphicTypeValidator,
              Duration DoS, type IDs, forward-references ; jackson-core: ReDoS NumberInput,
              _reportInvalidToken) + CVE-2026-54515 (@JsonIgnoreProperties contourné).
-             Boot 3.5.16 livre 2.21.4, vulnérable. À retirer quand le BOM Boot fournira >= 2.23.1. -->
-        <jackson-bom.version>2.23.1</jackson-bom.version>
-        <!-- Dependabot #25: log4j-api, encodage incorrect des flottants non finis (MapMessage JSON).
-             Boot 3.5.16 livre 2.24.3. À retirer quand le BOM Boot fournira >= 2.26.1. -->
-        <log4j2.version>2.26.1</log4j2.version>
-        <!-- CVE-2026-13006: injection d'expression via les éléments <if> évalués par Janino
-             (contournement incomplet de CVE-2025-11226, denylist contournable jusqu'en 1.5.36).
-             Boot 3.5.16 livre 1.5.34. Non exploitable ici (Janino absent du classpath) mais
-             la version reste signalée. À retirer quand le BOM Boot fournira >= 1.5.37. -->
-        <logback.version>1.5.38</logback.version>
+             Boot 4.2.1 livre encore Jackson 2.21.9, vulnérable.
+             À retirer quand le BOM Boot fournira >= 2.23.1. -->
+        <jackson-2-bom.version>2.23.1</jackson-2-bom.version>
         <lombok.version>1.18.46</lombok.version>
         <json-schema-validator.version>1.5.9</json-schema-validator.version>
     </properties>
@@ -191,6 +183,7 @@
         <dependency>
             <groupId>org.springframework.retry</groupId>
             <artifactId>spring-retry</artifactId>
+            <version>2.0.12</version>
         </dependency>
 
         <!-- Micrometer for operational metrics (items read/written, HTTP call latency).

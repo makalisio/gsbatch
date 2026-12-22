@@ -24,7 +24,7 @@ import org.makalisio.gsbatch.core.model.SourceConfig;
 import org.makalisio.gsbatch.core.model.WriterConfig;
 import org.makalisio.gsbatch.core.reader.SqlFileLoader;
 import org.makalisio.gsbatch.core.util.BeanNameResolver;
-import org.springframework.batch.item.ItemWriter;
+import org.springframework.batch.infrastructure.item.ItemWriter;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;

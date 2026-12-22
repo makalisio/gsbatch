@@ -1,7 +1,10 @@
 # GSBatch — Documentation
 
 **Generic Spring Batch ingestion framework**
-Stack: Java 21 · Spring Boot 3.4.x · Spring Batch 5
+Stack: Java 21 · Spring Boot 4.2.x · Spring Batch 6
+
+> **Version 2.0 — migration to Spring Boot 4 / Spring Framework 7 / Spring Batch 6.** Breaking change for consumers: Spring Batch moved its item API to `org.springframework.batch.infrastructure.item.*` (and `...infrastructure.repeat.*`), and `Job`, `Step`, `StepContribution`, `JobExecution`, `JobParameters` to `core.job.*` / `core.step.*` / `core.job.parameters.*`. Custom readers, writers and tasklets must update their imports. `spring-retry` is no longer managed by Boot, so it is pinned by gsbatch.
+
 
 > Documentation available in: [Français](README-fr.md) · **English**
 

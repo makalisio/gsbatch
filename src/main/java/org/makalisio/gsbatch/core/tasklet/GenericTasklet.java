@@ -19,10 +19,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.makalisio.gsbatch.core.model.ExecutionType;
 import org.makalisio.gsbatch.core.model.StepConfig;
 import org.makalisio.gsbatch.core.reader.SqlFileLoader;
-import org.springframework.batch.core.StepContribution;
+import org.springframework.batch.core.step.StepContribution;
 import org.springframework.batch.core.scope.context.ChunkContext;
 import org.springframework.batch.core.step.tasklet.Tasklet;
-import org.springframework.batch.repeat.RepeatStatus;
+import org.springframework.batch.infrastructure.repeat.RepeatStatus;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 

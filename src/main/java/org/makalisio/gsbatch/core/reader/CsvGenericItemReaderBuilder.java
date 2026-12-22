@@ -18,9 +18,9 @@ package org.makalisio.gsbatch.core.reader;
 import lombok.extern.slf4j.Slf4j;
 import org.makalisio.gsbatch.core.model.GenericRecord;
 import org.makalisio.gsbatch.core.model.SourceConfig;
-import org.springframework.batch.item.file.FlatFileItemReader;
-import org.springframework.batch.item.file.mapping.DefaultLineMapper;
-import org.springframework.batch.item.file.transform.DelimitedLineTokenizer;
+import org.springframework.batch.infrastructure.item.file.FlatFileItemReader;
+import org.springframework.batch.infrastructure.item.file.mapping.DefaultLineMapper;
+import org.springframework.batch.infrastructure.item.file.transform.DelimitedLineTokenizer;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.stereotype.Component;
 
@@ -74,12 +74,6 @@ public class CsvGenericItemReaderBuilder {
 
         log.info("Building CSV reader for source '{}' from file: {}", config.getName(), filePath);
 
-        FlatFileItemReader<GenericRecord> reader = new FlatFileItemReader<>();
-        reader.setName("csvReader-" + config.getName());
-        reader.setResource(new FileSystemResource(file));
-        reader.setLinesToSkip(config.isSkipHeader() ? 1 : 0);
-        reader.setStrict(true); // Fail if file doesn't exist
-
         // Configure tokenizer
         DelimitedLineTokenizer tokenizer = new DelimitedLineTokenizer();
         tokenizer.setDelimiter(config.getDelimiter());
@@ -118,7 +112,11 @@ public class CsvGenericItemReaderBuilder {
             return record;
         });
 
-        reader.setLineMapper(lineMapper);
+        FlatFileItemReader<GenericRecord> reader = new FlatFileItemReader<>(lineMapper);
+        reader.setName("csvReader-" + config.getName());
+        reader.setResource(new FileSystemResource(file));
+        reader.setLinesToSkip(config.isSkipHeader() ? 1 : 0);
+        reader.setStrict(true); // Fail if file doesn't exist
 
         log.debug("CSV reader configured for source '{}' with delimiter '{}', skipHeader: {}", 
                 config.getName(), config.getDelimiter(), config.isSkipHeader());
