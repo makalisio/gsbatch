@@ -81,6 +81,14 @@
             <artifactId>spring-boot-starter-batch</artifactId>
         </dependency>
 
+        <!-- Cache : CacheConfiguration active @EnableCaching (@Cacheable("sourceConfigs")).
+             Boot 4 a sorti l'autoconfiguration du cache de spring-boot-autoconfigure : sans ce
+             starter, aucun CacheManager n'est créé et le contexte échoue au démarrage. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-cache</artifactId>
+        </dependency>
+
         <!-- Configuration processor (pour @ConfigurationProperties metadata) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
