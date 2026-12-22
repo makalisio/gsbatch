@@ -101,6 +101,16 @@ public class RestConfig {
      */
     private String body;
 
+    /**
+     * HTTP connection timeout in milliseconds. Default: 30000 (30 seconds).
+     */
+    private int connectionTimeout = 30000;
+
+    /**
+     * HTTP read timeout in milliseconds. Default: 60000 (60 seconds).
+     */
+    private int readTimeout = 60000;
+
     // ── AUTHENTICATION ───────────────────────────────────────────────────────
 
     /**
@@ -305,6 +315,13 @@ public class RestConfig {
      * @throws IllegalStateException if the configuration is invalid
      */
     public void validate() {
+        if (connectionTimeout <= 0) {
+            throw new IllegalStateException("rest.connectionTimeout must be positive");
+        }
+        if (readTimeout <= 0) {
+            throw new IllegalStateException("rest.readTimeout must be positive");
+        }
+
         if (url == null || url.isBlank()) {
             throw new IllegalStateException("rest.url is required");
         }

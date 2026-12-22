@@ -15,6 +15,9 @@
  */
 package org.makalisio.gsbatch.core.reader;
 
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.allOf;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.makalisio.gsbatch.core.model.ColumnConfig;
@@ -350,5 +353,49 @@ class RestGenericItemReaderTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("12,5 EUR")
                 .hasMessageContaining("'amount'");
+    }
+
+    // ── Encodage des query params ────────────────────────────────────────────
+
+    private static final String ONE_ORDER = "{\"data\":[{\"id\":\"1\"}]}";
+
+    @Test
+    void read_queryParamWithPlus_isPercentEncodedNotSentAsSpace() throws Exception {
+        // A base64 cursor such as "abc+def==" must keep its '+': a raw '+' is decoded as a space
+        SourceConfig config = sourceConfig("https://api.example.com/orders");
+        config.getRest().setQueryParams(Map.of("cursor", "abc+def=="));
+        RestGenericItemReader reader = reader(config, Map.of());
+        server.expect(requestTo(allOf(containsString("cursor=abc%2Bdef%3D%3D"), not(containsString("+")))))
+                .andRespond(withSuccess(ONE_ORDER, MediaType.APPLICATION_JSON));
+        reader.open(new ExecutionContext());
+
+        assertThat(reader.read().getString("id")).isEqualTo("1");
+        server.verify();
+    }
+
+    @Test
+    void read_queryParamWithAmpersand_cannotInjectExtraParameter() throws Exception {
+        SourceConfig config = sourceConfig("https://api.example.com/orders");
+        config.getRest().setQueryParams(Map.of("status", ":status"));
+        RestGenericItemReader reader = reader(config, Map.of("status", "NEW&admin=true"));
+        server.expect(requestTo(allOf(containsString("status=NEW%26admin%3Dtrue"), not(containsString("&admin")))))
+                .andRespond(withSuccess(ONE_ORDER, MediaType.APPLICATION_JSON));
+        reader.open(new ExecutionContext());
+
+        assertThat(reader.read()).isNotNull();
+        server.verify();
+    }
+
+    @Test
+    void read_queryParamWithBraces_isNotTreatedAsTemplateVariable() throws Exception {
+        SourceConfig config = sourceConfig("https://api.example.com/orders");
+        config.getRest().setQueryParams(Map.of("filter", "{\"a\":1}"));
+        RestGenericItemReader reader = reader(config, Map.of());
+        server.expect(requestTo(containsString("filter=%7B%22a%22%3A1%7D")))
+                .andRespond(withSuccess(ONE_ORDER, MediaType.APPLICATION_JSON));
+        reader.open(new ExecutionContext());
+
+        assertThat(reader.read()).isNotNull();
+        server.verify();
     }
 }

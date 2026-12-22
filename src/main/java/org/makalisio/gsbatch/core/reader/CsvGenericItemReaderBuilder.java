@@ -37,6 +37,9 @@ import java.io.File;
 @Component
 public class CsvGenericItemReaderBuilder {
 
+    // Used only for its defaultValue/required rules: CSV values stay Strings
+    private static final ColumnValueConverter VALUE_RULES = new ColumnValueConverter();
+
     /**
      * Builds a FlatFileItemReader for CSV files.
      *
@@ -91,15 +94,23 @@ public class CsvGenericItemReaderBuilder {
             
             config.getColumns().forEach(col -> {
                 String name = col.getName();
+                String trimmed = null;
+                boolean unreadable = false;
                 try {
                     String value = fieldSet.readString(name);
-                    // Only add non-null values
-                    if (value != null) {
-                        record.put(name, value.trim());
-                    }
+                    trimmed = value != null ? value.trim() : null;
                 } catch (Exception e) {
                     log.warn("Error reading column '{}' for source '{}': {}", 
                             name, config.getName(), e.getMessage());
+                    unreadable = true;
+                }
+                // Outside the try block on purpose: a missing required column must fail the
+                // read, not be swallowed by the lenient handling of unreadable fields.
+                // defaultValue / required are applied on missing (absent or blank) values.
+                Object effective = VALUE_RULES.applyMissingValueRules(trimmed, col);
+                if (effective != null) {
+                    record.put(name, effective);
+                } else if (unreadable) {
                     record.put(name, null);
                 }
             });

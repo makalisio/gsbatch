@@ -343,9 +343,10 @@ public class SoapGenericItemReader implements ItemStreamReader<GenericRecord> {
 
             // Type conversion: XPath text() is blank rather than null when a node
             // is missing/empty, and blank means "no value" here, same as a JSON null.
-            Object convertedValue = (value == null || value.isBlank())
+            Object effective = columnValueConverter.applyMissingValueRules(value, column);
+            Object convertedValue = (effective == null || (effective instanceof String str && str.isBlank()))
                     ? null
-                    : columnValueConverter.convert(value, column);
+                    : columnValueConverter.convert(effective, column);
             recordData.put(columnName, convertedValue);
         }
 

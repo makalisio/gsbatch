@@ -179,8 +179,8 @@ Racine du fichier YAML. Champs communs à tous les types :
 | `name` | Nom de la colonne |
 | `type` | `STRING`, `INTEGER`, `DECIMAL`, `DATE`, `BOOLEAN` |
 | `format` | Format pour dates / nombres |
-| `required` | Erreur si valeur absente |
-| `defaultValue` | Valeur par défaut si absente |
+| `required` | Fait échouer la lecture si la valeur est absente ou vide (sauf si `defaultValue` est défini) |
+| `defaultValue` | Utilisée si la valeur est absente ou vide, puis convertie au `type` de la colonne |
 | `jsonPath` | Extraction JsonPath (REST) |
 | `xpath` | Extraction XPath (SOAP) |
 
@@ -429,6 +429,9 @@ rest:
     pageSize:  100
     totalPath: $.meta.total       # optionnel, pour le logging
 
+  connectionTimeout: 30000        # ms (default 30000)
+  readTimeout: 60000              # ms (default 60000)
+
   retry:
     maxRetries: 3
     retryDelay: 2000              # ms
@@ -452,6 +455,14 @@ columns:
     format: "yyyy-MM-dd'T'HH:mm:ss'Z'"
     jsonPath: $.createdAt
 ```
+
+### Redémarrage et conversion (REST / SOAP)
+
+- **Redémarrage** : les readers REST et SOAP enregistrent le nombre d'items lus dans l'`ExecutionContext` du step à chaque commit de chunk. Après un échec, une exécution relancée relit les données et saute les items déjà commités : pas de doublons.
+- **Conversion de type** : une valeur non convertible vers le `type` de la colonne (ex. `"12,5 EUR"` en `LONG`, ou une date hors `format`) fait échouer la lecture avec un message indiquant colonne, valeur et type.
+- **Pagination CURSOR** : une API qui renvoie deux fois le même cursor, ou 100 pages vides consécutives avec un cursor, fait échouer le job au lieu de boucler indéfiniment.
+- **SOAP Fault** : détecté structurellement (`Envelope/Body/Fault`, SOAP 1.1 et 1.2, tout préfixe de namespace).
+
 
 #### Authentification
 

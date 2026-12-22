@@ -130,8 +130,8 @@ public class RestGenericItemReaderBuilder {
 
     RestTemplate buildRestTemplate(RestConfig restConfig, String sourceName) {
         RestTemplateBuilder builder = new RestTemplateBuilder()
-                .setConnectTimeout(Duration.ofSeconds(30))
-                .setReadTimeout(Duration.ofSeconds(60));
+                .setConnectTimeout(Duration.ofMillis(restConfig.getConnectionTimeout()))
+                .setReadTimeout(Duration.ofMillis(restConfig.getReadTimeout()));
 
         // Add authentication interceptor if configured
         RestAuthType authType = restConfig.getAuth().getAuthType();

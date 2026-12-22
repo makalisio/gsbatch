@@ -93,6 +93,35 @@ public class ColumnValueConverter {
         }
     }
 
+    /**
+     * Applies the column's {@code defaultValue} and {@code required} rules to a raw
+     * extracted value, before any type conversion.
+     *
+     * <p>A value is "missing" when it is {@code null} or a blank string. A missing value
+     * is replaced by {@link ColumnConfig#getDefaultValue()} when one is configured;
+     * if it is still missing and the column is {@link ColumnConfig#isRequired() required},
+     * the record is rejected.</p>
+     *
+     * @param value  the raw extracted value, possibly {@code null}
+     * @param column the column configuration
+     * @return the value to convert (possibly the default), or {@code null} if missing and optional
+     * @throws IllegalStateException if the column is required and no value or default is available
+     */
+    public Object applyMissingValueRules(Object value, ColumnConfig column) {
+        boolean missing = value == null || (value instanceof String str && str.isBlank());
+        if (!missing) {
+            return value;
+        }
+        if (column.getDefaultValue() != null) {
+            return column.getDefaultValue();
+        }
+        if (column.isRequired()) {
+            throw new IllegalStateException(
+                    "Required column '" + column.getName() + "' is missing or empty and has no defaultValue");
+        }
+        return value == null ? null : value;
+    }
+
     private Object convertToString(Object value, ColumnConfig column) {
         // Map/List from JSON must be serialized as valid JSON, not via toString()
         if (value instanceof Map || value instanceof List) {

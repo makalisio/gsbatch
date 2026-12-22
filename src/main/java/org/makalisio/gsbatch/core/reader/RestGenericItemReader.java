@@ -34,6 +34,7 @@ import org.springframework.retry.support.RetryTemplate;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.net.URI;
 import java.util.*;
 
 /**
@@ -229,7 +230,7 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
         fetchPage(buildUrl(resolvedUrl, pageParams));
     }
 
-    private void fetchPage(String url) throws Exception {
+    private void fetchPage(URI url) throws Exception {
         log.debug("Fetching page: {}", url);
 
         // Execute HTTP request with retry, timing the full call (including any retries)
@@ -347,7 +348,8 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
             }
 
             // Type conversion
-            Object convertedValue = columnValueConverter.convert(value, column);
+            Object convertedValue = columnValueConverter.convert(
+                    columnValueConverter.applyMissingValueRules(value, column), column);
             recordData.put(columnName, convertedValue);
         }
 
@@ -358,14 +360,28 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
     //  URL building
     // ─────────────────────────────────────────────────────────────────────────
 
-    private String buildUrl(String baseUrl, Map<String, String> queryParams) {
+    /**
+     * Builds the final request URI with every query parameter value fully encoded.
+     *
+     * <p>Values go through URI template variables and {@code encode()} so that reserved
+     * characters are percent-encoded: {@code +} in a base64 cursor (otherwise decoded as a
+     * space by the server), {@code &}/{@code =} in a job parameter (otherwise able to inject
+     * extra query parameters) and {@code {}} (otherwise parsed as a template variable and
+     * rejected). A {@link URI} is returned because {@code RestTemplate} re-encodes a
+     * {@code String} URL, which would double-encode the {@code %} signs.</p>
+     */
+    private URI buildUrl(String baseUrl, Map<String, String> queryParams) {
         UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(baseUrl);
+        Map<String, Object> variables = new HashMap<>();
 
+        int index = 0;
         for (Map.Entry<String, String> param : queryParams.entrySet()) {
-            builder.queryParam(param.getKey(), param.getValue());
+            String variable = "p" + index++;
+            builder.queryParam(param.getKey(), "{" + variable + "}");
+            variables.put(variable, param.getValue());
         }
 
-        return builder.toUriString();
+        return builder.encode().buildAndExpand(variables).toUri();
     }
 
     // ─────────────────────────────────────────────────────────────────────────

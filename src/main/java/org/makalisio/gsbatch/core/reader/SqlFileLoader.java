@@ -193,8 +193,8 @@ public class SqlFileLoader {
                                           Map<String, Object> parameters) {
         String rawContent = loadSqlContent(sqlDirectory, sqlFile);
 
-        // Split by ";" at end of statement (ignores ";" inside strings)
-        String[] rawStatements = rawContent.split(";\s*(?=\n|\r|$)");
+        // Split on ";" outside quoted strings
+        List<String> rawStatements = splitStatements(rawContent);
 
         List<LoadedSql> result = new ArrayList<>();
         for (String rawStmt : rawStatements) {
@@ -318,11 +318,82 @@ public class SqlFileLoader {
      * Strips {@code -- ...} end-of-line comments and validates the remaining content is non-blank.
      */
     private String cleanSqlContent(String fileContent, String source) {
-        String cleaned = fileContent.replaceAll("--[^\n]*", "").trim();
+        String cleaned = stripLineComments(fileContent).trim();
         if (cleaned.isBlank()) {
             throw new SqlFileException("SQL file is empty or contains only comments: " + source);
         }
         return cleaned;
+    }
+
+    /**
+     * Removes {@code -- ...} end-of-line comments, leaving {@code --} inside quoted
+     * strings ({@code 'a--b'}) and quoted identifiers untouched.
+     */
+    static String stripLineComments(String sql) {
+        StringBuilder out = new StringBuilder(sql.length());
+        char quote = 0;
+        int n = sql.length();
+        for (int i = 0; i < n; i++) {
+            char c = sql.charAt(i);
+            if (quote != 0) {
+                out.append(c);
+                if (c == quote) {
+                    if (i + 1 < n && sql.charAt(i + 1) == quote) {
+                        out.append(sql.charAt(++i));   // doubled quote = escaped quote
+                    } else {
+                        quote = 0;
+                    }
+                }
+            } else if (c == '\'' || c == '"') {
+                quote = c;
+                out.append(c);
+            } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
+                while (i < n && sql.charAt(i) != '\n') {
+                    i++;
+                }
+                if (i < n) {
+                    out.append('\n');
+                }
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    /**
+     * Splits a SQL script into statements on {@code ;}, ignoring semicolons inside
+     * quoted strings ({@code 'a;b'}) and wherever they sit on the line. Blank
+     * statements are dropped by the caller.
+     */
+    static List<String> splitStatements(String sql) {
+        List<String> statements = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        char quote = 0;
+        int n = sql.length();
+        for (int i = 0; i < n; i++) {
+            char c = sql.charAt(i);
+            if (quote != 0) {
+                current.append(c);
+                if (c == quote) {
+                    if (i + 1 < n && sql.charAt(i + 1) == quote) {
+                        current.append(sql.charAt(++i));
+                    } else {
+                        quote = 0;
+                    }
+                }
+            } else if (c == '\'' || c == '"') {
+                quote = c;
+                current.append(c);
+            } else if (c == ';') {
+                statements.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        statements.add(current.toString());
+        return statements;
     }
 
     /**

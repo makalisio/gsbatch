@@ -177,4 +177,54 @@ class ColumnValueConverterTest {
     void convert_typeIsCaseInsensitive() {
         assertThat(converter.convert("42", column("long"))).isEqualTo(42L);
     }
+
+    // ── defaultValue / required ──────────────────────────────────────────────
+
+    private ColumnConfig column(String type, String defaultValue, boolean required) {
+        ColumnConfig col = column(type);
+        col.setDefaultValue(defaultValue);
+        col.setRequired(required);
+        return col;
+    }
+
+    @Test
+    void applyMissingValueRules_presentValue_isReturnedUntouched() {
+        assertThat(converter.applyMissingValueRules("x", column("STRING", "dflt", true))).isEqualTo("x");
+    }
+
+    @Test
+    void applyMissingValueRules_nullWithDefault_returnsDefault() {
+        assertThat(converter.applyMissingValueRules(null, column("STRING", "EUR", false))).isEqualTo("EUR");
+    }
+
+    @Test
+    void applyMissingValueRules_blankWithDefault_returnsDefault() {
+        assertThat(converter.applyMissingValueRules("   ", column("STRING", "EUR", true))).isEqualTo("EUR");
+    }
+
+    @Test
+    void applyMissingValueRules_defaultIsThenConvertedToColumnType() {
+        Object value = converter.applyMissingValueRules(null, column("LONG", "7", false));
+
+        assertThat(converter.convert(value, column("LONG"))).isEqualTo(7L);
+    }
+
+    @Test
+    void applyMissingValueRules_nullRequiredWithoutDefault_fails() {
+        assertThatThrownBy(() -> converter.applyMissingValueRules(null, column("STRING", null, true)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Required column 'col'");
+    }
+
+    @Test
+    void applyMissingValueRules_blankRequiredWithoutDefault_fails() {
+        assertThatThrownBy(() -> converter.applyMissingValueRules("", column("STRING", null, true)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Required column 'col'");
+    }
+
+    @Test
+    void applyMissingValueRules_nullOptionalWithoutDefault_returnsNull() {
+        assertThat(converter.applyMissingValueRules(null, column("STRING", null, false))).isNull();
+    }
 }

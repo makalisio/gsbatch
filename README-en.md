@@ -179,8 +179,8 @@ YAML root object. Fields common to all types:
 | `name` | Column name |
 | `type` | `STRING`, `INTEGER`, `DECIMAL`, `DATE`, `BOOLEAN` |
 | `format` | Format for dates / numbers |
-| `required` | Error if value is missing |
-| `defaultValue` | Default value if absent |
+| `required` | Fails the read if the value is missing or blank (unless `defaultValue` is set) |
+| `defaultValue` | Used when the value is missing or blank, then converted to the column `type` |
 | `jsonPath` | JsonPath extraction (REST) |
 | `xpath` | XPath extraction (SOAP) |
 
@@ -427,6 +427,9 @@ rest:
     pageSize:  100
     totalPath: $.meta.total       # optional, for logging
 
+  connectionTimeout: 30000        # ms (default 30000)
+  readTimeout: 60000              # ms (default 60000)
+
   retry:
     maxRetries: 3
     retryDelay: 2000              # ms
@@ -450,6 +453,14 @@ columns:
     format: "yyyy-MM-dd'T'HH:mm:ss'Z'"
     jsonPath: $.createdAt
 ```
+
+### Restart and conversion behaviour (REST / SOAP)
+
+- **Restart**: the REST and SOAP readers store the number of items read in the step `ExecutionContext` on every chunk commit. After a failure, a restarted execution re-fetches the data and skips the items already committed, so they are not ingested twice.
+- **Type conversion**: a value that cannot be converted to the column `type` (e.g. `"12,5 EUR"` as `LONG`, or a date not matching `format`) fails the read with a message naming the column, value and type.
+- **CURSOR pagination**: an API that returns the same cursor twice, or 100 consecutive empty pages while still returning a cursor, fails the job instead of looping forever.
+- **SOAP Fault**: detected structurally (`Envelope/Body/Fault`, SOAP 1.1 and 1.2, any namespace prefix).
+
 
 #### Authentication
 

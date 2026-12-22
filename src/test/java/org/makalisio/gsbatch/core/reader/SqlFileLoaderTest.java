@@ -253,4 +253,46 @@ class SqlFileLoaderTest {
         config.setSqlFile(sqlFile);
         return config;
     }
+
+    // ── découpage et commentaires conscients des quotes ──────────────────────
+
+    @Test
+    void loadStatements_semicolonInsideStringLiteral_doesNotSplit() throws IOException {
+        writeSql("literal.sql", "INSERT INTO LOG VALUES ('a;\nb');\nUPDATE T SET x = 1");
+
+        List<SqlFileLoader.LoadedSql> stmts = loader.loadStatements(
+                tempDir.toString(), "literal.sql", Map.of());
+
+        assertThat(stmts).hasSize(2);
+        assertThat(stmts.get(0).getExecutableSql()).contains("'a;\nb'");
+    }
+
+    @Test
+    void loadStatements_semicolonFollowedByTabThenNewline_splits() throws IOException {
+        writeSql("tab.sql", "UPDATE T SET x = 1;\t\nUPDATE T SET y = 2");
+
+        assertThat(loader.loadStatements(tempDir.toString(), "tab.sql", Map.of())).hasSize(2);
+    }
+
+    @Test
+    void loadStatements_twoStatementsOnTheSameLine_split() throws IOException {
+        writeSql("sameline.sql", "UPDATE T SET x = 1; UPDATE T SET y = 2");
+
+        assertThat(loader.loadStatements(tempDir.toString(), "sameline.sql", Map.of())).hasSize(2);
+    }
+
+    @Test
+    void readRawSql_doubleDashInsideStringLiteral_isPreserved() throws IOException {
+        writeSql("dash.sql", "SELECT 'a--b' AS v -- real comment\nFROM T");
+
+        String raw = loader.readRawSql(tempDir.toString(), "dash.sql");
+
+        assertThat(raw).contains("'a--b'").doesNotContain("real comment");
+    }
+
+    @Test
+    void stripLineComments_escapedQuoteDoesNotEndTheLiteral() {
+        assertThat(SqlFileLoader.stripLineComments("SELECT 'it''s -- not a comment' -- comment"))
+                .isEqualTo("SELECT 'it''s -- not a comment' ");
+    }
 }
