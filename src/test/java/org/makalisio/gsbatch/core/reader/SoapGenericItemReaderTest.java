@@ -184,4 +184,150 @@ class SoapGenericItemReaderTest {
 
         return new SoapGenericItemReader(sourceConfig, soapConfig, Map.of(), soapClient);
     }
+
+    // ── Détection structurelle des SOAP Fault ────────────────────────────────
+
+    @Test
+    void read_soap12FaultWithEnvPrefix_isDetected() {
+        // SOAP 1.2, "env" prefix and Reason/Text: none of the old hard-coded prefixes matched
+        String response = "<env:Envelope xmlns:env=\"http://www.w3.org/2003/05/soap-envelope\">"
+                + "<env:Body><env:Fault><env:Code><env:Value>env:Sender</env:Value></env:Code>"
+                + "<env:Reason><env:Text xml:lang=\"en\">Bad trade date</env:Text></env:Reason>"
+                + "</env:Fault></env:Body></env:Envelope>";
+
+        SoapGenericItemReader reader = reader(request -> response);
+        reader.open(new ExecutionContext());
+
+        assertThatThrownBy(reader::read)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("SOAP Fault")
+                .hasMessageContaining("Bad trade date");
+    }
+
+    @Test
+    void read_soap11FaultWithCustomPrefix_isDetected() {
+        String response = "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">"
+                + "<s:Body><s:Fault><faultcode>s:Server</faultcode>"
+                + "<faultstring>Backend down</faultstring></s:Fault></s:Body></s:Envelope>";
+
+        SoapGenericItemReader reader = reader(request -> response);
+        reader.open(new ExecutionContext());
+
+        assertThatThrownBy(reader::read)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Backend down");
+    }
+
+    @Test
+    void read_faultWithNamespaceAwareDisabled_isDetected() {
+        String response = "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\">"
+                + "<soapenv:Body><soapenv:Fault><faultstring>No ns mode</faultstring>"
+                + "</soapenv:Fault></soapenv:Body></soapenv:Envelope>";
+
+        SoapGenericItemReader reader = reader(request -> response, false);
+        reader.open(new ExecutionContext());
+
+        assertThatThrownBy(reader::read)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("No ns mode");
+    }
+
+    @Test
+    void read_businessElementNamedFault_isNotMistakenForSoapFault() throws Exception {
+        // A data element containing the word "Fault" (or a non-SOAP Fault under Body)
+        // must not abort the job
+        String response = ENVELOPE_OPEN
+                + "<soapenv:Body><GetTradesResponse>"
+                + "<trade><tradeId>soap:Fault-ish</tradeId></trade>"
+                + "</GetTradesResponse></soapenv:Body></soapenv:Envelope>";
+
+        SoapGenericItemReader reader = reader(request -> response);
+        reader.open(new ExecutionContext());
+
+        assertThat(reader.read().getString("tradeId")).isEqualTo("soap:Fault-ish");
+    }
+
+    @Test
+    void read_nonSoapFaultElementUnderBody_isNotMistakenForSoapFault() throws Exception {
+        String response = ENVELOPE_OPEN
+                + "<soapenv:Body><x:Fault xmlns:x=\"http://example.org/business\"/>"
+                + "<GetTradesResponse><trade><tradeId>T1</tradeId></trade></GetTradesResponse>"
+                + "</soapenv:Body></soapenv:Envelope>";
+
+        SoapGenericItemReader reader = reader(request -> response);
+        reader.open(new ExecutionContext());
+
+        assertThat(reader.read().getString("tradeId")).isEqualTo("T1");
+    }
+
+    // ── Restart ──────────────────────────────────────────────────────────────
+
+    private static final String THREE_TRADES = ENVELOPE_OPEN
+            + "<soapenv:Body><GetTradesResponse>"
+            + "<trade><tradeId>T1</tradeId></trade>"
+            + "<trade><tradeId>T2</tradeId></trade>"
+            + "<trade><tradeId>T3</tradeId></trade>"
+            + "</GetTradesResponse></soapenv:Body></soapenv:Envelope>";
+
+    @Test
+    void update_storesNumberOfItemsRead() throws Exception {
+        SoapGenericItemReader reader = reader(request -> THREE_TRADES);
+        ExecutionContext context = new ExecutionContext();
+        reader.open(context);
+
+        reader.read();
+        reader.read();
+        reader.update(context);
+
+        assertThat(context.getInt(SoapGenericItemReader.ITEMS_READ_KEY)).isEqualTo(2);
+    }
+
+    @Test
+    void open_afterRestart_skipsAlreadyCommittedItems() throws Exception {
+        SoapGenericItemReader reader = reader(request -> THREE_TRADES);
+        ExecutionContext context = new ExecutionContext();
+        context.putInt(SoapGenericItemReader.ITEMS_READ_KEY, 2);
+
+        reader.open(context);
+
+        assertThat(reader.read().getString("tradeId")).isEqualTo("T3");
+        assertThat(reader.read()).isNull();
+
+        reader.update(context);
+        assertThat(context.getInt(SoapGenericItemReader.ITEMS_READ_KEY)).isEqualTo(3);
+    }
+
+    @Test
+    void open_afterRestartWithMoreCommittedThanAvailable_endsCleanly() throws Exception {
+        SoapGenericItemReader reader = reader(request -> THREE_TRADES);
+        ExecutionContext context = new ExecutionContext();
+        context.putInt(SoapGenericItemReader.ITEMS_READ_KEY, 10);
+
+        reader.open(context);
+
+        assertThat(reader.read()).isNull();
+    }
+
+    private SoapGenericItemReader reader(SoapGenericItemReader.SoapClient soapClient,
+                                          boolean namespaceAware) {
+        SourceConfig sourceConfig = new SourceConfig();
+        sourceConfig.setName("trades");
+        sourceConfig.setType("SOAP");
+
+        ColumnConfig tradeId = new ColumnConfig();
+        tradeId.setName("tradeId");
+        tradeId.setType("STRING");
+        sourceConfig.setColumns(List.of(tradeId));
+
+        SoapConfig soapConfig = new SoapConfig();
+        soapConfig.setEndpoint("https://example.org/TradeService");
+        soapConfig.setSoapAction("http://example.org/GetTrades");
+        soapConfig.setRequestTemplate(ENVELOPE_OPEN
+                + "<soapenv:Body><GetTrades/></soapenv:Body></soapenv:Envelope>");
+        soapConfig.setDataPath("//trade");
+        soapConfig.setNamespaceAware(namespaceAware);
+        sourceConfig.setSoap(soapConfig);
+
+        return new SoapGenericItemReader(sourceConfig, soapConfig, Map.of(), soapClient);
+    }
 }

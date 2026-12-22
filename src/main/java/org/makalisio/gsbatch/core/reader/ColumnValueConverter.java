@@ -80,9 +80,16 @@ public class ColumnValueConverter {
                 default -> value;
             };
         } catch (Exception e) {
-            log.warn("Failed to convert value '{}' to type {} for column {}: {}",
-                    value, type, column.getName(), e.getMessage());
-            return value;  // Return as-is if conversion fails
+            // Fail fast: handing the raw value downstream would let a malformed date or
+            // number travel the pipeline as a String and be written (or rejected) far
+            // from its cause. Spring Batch surfaces this as a read error (job failure,
+            // or a skip when the step is fault tolerant).
+            throw new IllegalStateException(String.format(
+                    "Cannot convert value '%s' to type %s for column '%s'%s: %s",
+                    value, type, column.getName(),
+                    column.getFormat() != null && !column.getFormat().isBlank()
+                            ? " (format '" + column.getFormat() + "')" : "",
+                    e.getMessage()), e);
         }
     }
 

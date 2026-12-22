@@ -69,6 +69,16 @@ public class SoapGenericItemReader implements ItemStreamReader<GenericRecord> {
     private int itemsRead = 0;
     private boolean responseFetched = false;
 
+    /**
+     * ExecutionContext key holding how many items were handed to the step. Persisted on
+     * every chunk commit so a restarted execution resumes after the committed items
+     * instead of re-ingesting them.
+     */
+    static final String ITEMS_READ_KEY = "gsbatch.reader.itemsRead";
+
+    // Items already committed by a previous execution, to be skipped on restart
+    private int itemsToSkip = 0;
+
     private final ColumnValueConverter columnValueConverter = new ColumnValueConverter();
     private final GsbatchMetrics metrics;
 
@@ -118,6 +128,15 @@ public class SoapGenericItemReader implements ItemStreamReader<GenericRecord> {
         itemsRead = 0;
         buffer.clear();
 
+        // Restart: the single SOAP response is fetched again and the items committed
+        // by the previous execution are skipped.
+        itemsToSkip = executionContext.containsKey(ITEMS_READ_KEY)
+                ? executionContext.getInt(ITEMS_READ_KEY) : 0;
+        if (itemsToSkip > 0) {
+            log.info("SOAP reader restarting for source '{}' - skipping {} already committed item(s)",
+                    sourceConfig.getName(), itemsToSkip);
+        }
+
         log.info("SOAP reader opened - endpoint: {}, SOAPAction: {}", 
                  soapConfig.getEndpoint(), soapConfig.getSoapAction());
     }
@@ -130,6 +149,18 @@ public class SoapGenericItemReader implements ItemStreamReader<GenericRecord> {
             responseFetched = true;
         }
 
+        while (itemsToSkip > 0) {
+            if (buffer.poll() == null) {
+                log.warn("Source '{}' - SOAP response holds fewer items than the {} already committed " +
+                        "by the previous execution; {} item(s) could not be skipped",
+                        sourceConfig.getName(), itemsRead + itemsToSkip, itemsToSkip);
+                itemsToSkip = 0;
+                break;
+            }
+            itemsRead++;
+            itemsToSkip--;
+        }
+
         // Poll next item from buffer
         GenericRecord record = buffer.poll();
         if (record != null) {
@@ -138,6 +169,11 @@ public class SoapGenericItemReader implements ItemStreamReader<GenericRecord> {
         }
 
         return record;
+    }
+
+    @Override
+    public void update(org.springframework.batch.item.ExecutionContext executionContext) {
+        executionContext.putInt(ITEMS_READ_KEY, itemsRead);
     }
 
     @Override
@@ -168,18 +204,27 @@ public class SoapGenericItemReader implements ItemStreamReader<GenericRecord> {
         }
         log.debug("SOAP response received: {} characters", soapResponse.length());
 
+        // Parse once: used both for Fault detection and item extraction
+        Document doc;
+        try {
+            doc = parseXml(soapResponse);
+        } catch (Exception e) {
+            metrics.error("xml_extraction");
+            throw e;
+        }
+
         // Check for SOAP Fault (Q4: B - always fail on fault)
-        if (containsSoapFault(soapResponse)) {
-            String faultString = extractFaultString(soapResponse);
+        Node fault = findSoapFault(doc);
+        if (fault != null) {
             metrics.error("soap_fault");
             throw new IllegalStateException(
-                "SOAP Fault received from endpoint: " + faultString);
+                "SOAP Fault received from endpoint: " + extractFaultString(fault));
         }
 
         // Extract items using XPath
         List<GenericRecord> items;
         try {
-            items = extractItems(soapResponse);
+            items = extractItems(doc);
         } catch (Exception e) {
             metrics.error("xml_extraction");
             throw e;
@@ -216,34 +261,47 @@ public class SoapGenericItemReader implements ItemStreamReader<GenericRecord> {
         return sb.toString();
     }
 
-    private boolean containsSoapFault(String soapResponse) {
-        return soapResponse.contains("<soap:Fault") || 
-               soapResponse.contains("<soapenv:Fault") ||
-               soapResponse.contains("<SOAP-ENV:Fault");
+    private static final String SOAP_11_NS = "http://schemas.xmlsoap.org/soap/envelope/";
+    private static final String SOAP_12_NS = "http://www.w3.org/2003/05/soap-envelope";
+
+    // local-name() based so it matches whatever prefix the service uses
+    // (soap:, soapenv:, env:, SOAP-ENV:, ...) and works with namespaceAware on or off
+    private static final String FAULT_XPATH =
+            "/*[local-name()='Envelope']/*[local-name()='Body']/*[local-name()='Fault']";
+
+    /**
+     * Returns the {@code Envelope/Body/Fault} element of the response, or {@code null}.
+     * Detected structurally rather than by searching for a prefixed string, so a Fault
+     * is caught regardless of the namespace prefix and a business element that merely
+     * contains the text "Fault" is not mistaken for one.
+     */
+    private Node findSoapFault(Document doc) throws Exception {
+        Node fault = (Node) XPathFactory.newInstance().newXPath()
+                .evaluate(FAULT_XPATH, doc, XPathConstants.NODE);
+        if (fault == null) {
+            return null;
+        }
+        String ns = fault.getNamespaceURI();
+        // ns is null when the parser is not namespace-aware; otherwise it must be SOAP's
+        boolean soapNamespace = ns == null || SOAP_11_NS.equals(ns) || SOAP_12_NS.equals(ns);
+        return soapNamespace ? fault : null;
     }
 
-    private String extractFaultString(String soapResponse) {
+    private String extractFaultString(Node fault) {
         try {
-            Document doc = parseXml(soapResponse);
-            XPath xpath = XPathFactory.newInstance().newXPath();
+            // SOAP 1.1: <faultstring>; SOAP 1.2: <Reason><Text>
+            String faultString = (String) XPathFactory.newInstance().newXPath().evaluate(
+                "(.//*[local-name()='faultstring'] | .//*[local-name()='Reason']/*[local-name()='Text'])[1]",
+                fault, XPathConstants.STRING);
 
-            // Try different SOAP fault paths
-            String faultString = (String) xpath.evaluate(
-                "//faultstring/text() | //soap:faultstring/text() | //soapenv:faultstring/text()",
-                doc, XPathConstants.STRING);
-
-            if (faultString == null || faultString.isBlank()) {
-                faultString = "Unknown SOAP Fault";
-            }
-
-            return faultString;
+            return (faultString == null || faultString.isBlank())
+                    ? "Unknown SOAP Fault" : faultString.trim();
         } catch (Exception e) {
             return "Failed to parse SOAP Fault: " + e.getMessage();
         }
     }
 
-    private List<GenericRecord> extractItems(String soapResponse) throws Exception {
-        Document doc = parseXml(soapResponse);
+    private List<GenericRecord> extractItems(Document doc) throws Exception {
         XPath xpath = XPathFactory.newInstance().newXPath();
 
         // Extract nodes matching dataPath

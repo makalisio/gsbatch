@@ -147,16 +147,23 @@ class ColumnValueConverterTest {
         assertThat(converter.convert("28/12/2024", col)).isEqualTo(LocalDate.of(2024, 12, 28));
     }
 
-    // ── failure fallback ──────────────────────────────────────────────────────
+    // ── conversion failure: fail fast ─────────────────────────────────────────
 
     @Test
-    void convert_unparsableNumber_returnsOriginalValue() {
-        assertThat(converter.convert("not-a-number", column("LONG"))).isEqualTo("not-a-number");
+    void convert_unparsableNumber_failsWithColumnAndValueInMessage() {
+        assertThatThrownBy(() -> converter.convert("not-a-number", column("LONG")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("not-a-number")
+                .hasMessageContaining("LONG")
+                .hasMessageContaining("'col'");
     }
 
     @Test
-    void convert_unparsableDate_returnsOriginalValue() {
-        assertThat(converter.convert("not-a-date", column("DATE"))).isEqualTo("not-a-date");
+    void convert_unparsableDate_failsWithoutLeakingRawValueDownstream() {
+        assertThatThrownBy(() -> converter.convert("not-a-date", column("DATE")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("not-a-date")
+                .hasMessageContaining("DATE");
     }
 
     // ── unknown type ──────────────────────────────────────────────────────────

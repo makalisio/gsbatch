@@ -67,6 +67,16 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
     private Integer totalItems = null;
     private int itemsRead = 0;
 
+    /**
+     * ExecutionContext key holding how many items were handed to the step. Persisted on
+     * every chunk commit so a restarted execution resumes after the committed items
+     * instead of re-ingesting them.
+     */
+    static final String ITEMS_READ_KEY = "gsbatch.reader.itemsRead";
+
+    // Items already committed by a previous execution, to be skipped on restart
+    private int itemsToSkip = 0;
+
     // Buffer for items from current page
     private Queue<GenericRecord> buffer = new LinkedList<>();
 
@@ -142,28 +152,63 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
         itemsRead = 0;
         buffer.clear();
 
+        // Restart: a previous execution already committed this many items. Pages are
+        // re-fetched from the start and the committed items skipped, which works for
+        // every pagination strategy (cursors included) without persisting its state.
+        itemsToSkip = executionContext.containsKey(ITEMS_READ_KEY)
+                ? executionContext.getInt(ITEMS_READ_KEY) : 0;
+        if (itemsToSkip > 0) {
+            log.info("REST reader restarting for source '{}' - skipping {} already committed item(s)",
+                    sourceConfig.getName(), itemsToSkip);
+        }
+
         log.info("REST reader opened - URL: {}, pagination: {}",
                 resolvedUrl, restConfig.getPagination().getStrategy());
     }
 
     @Override
     public GenericRecord read() throws Exception {
-        // Keep fetching pages while the buffer is empty and more pages may exist.
-        // A page can legitimately come back empty (e.g. a filtered CURSOR page)
-        // while still carrying a valid next cursor, so a single fetch attempt
-        // is not enough to decide there is no more data.
-        while (buffer.isEmpty() && !paginationHandler.isDone()) {
-            fetchNextPage();
-        }
+        skipCommittedItems();
 
-        // Poll next item from buffer (null if no more items)
-        GenericRecord record = buffer.poll();
+        GenericRecord record = pollNext();
         if (record != null) {
             itemsRead++;
             metrics.itemsRead(1);
         }
 
         return record;
+    }
+
+    @Override
+    public void update(org.springframework.batch.item.ExecutionContext executionContext) {
+        executionContext.putInt(ITEMS_READ_KEY, itemsRead);
+    }
+
+    /**
+     * Next buffered item, fetching pages while the buffer is empty and more may exist.
+     * A page can legitimately come back empty (e.g. a filtered CURSOR page) while still
+     * carrying a valid next cursor, so a single fetch attempt is not enough to decide
+     * there is no more data.
+     */
+    private GenericRecord pollNext() throws Exception {
+        while (buffer.isEmpty() && !paginationHandler.isDone()) {
+            fetchNextPage();
+        }
+        return buffer.poll();
+    }
+
+    private void skipCommittedItems() throws Exception {
+        while (itemsToSkip > 0) {
+            if (pollNext() == null) {
+                log.warn("Source '{}' - API returned fewer items than the {} already committed " +
+                        "by the previous execution; {} item(s) could not be skipped",
+                        sourceConfig.getName(), itemsRead + itemsToSkip, itemsToSkip);
+                itemsToSkip = 0;
+                return;
+            }
+            itemsRead++;
+            itemsToSkip--;
+        }
     }
 
     @Override

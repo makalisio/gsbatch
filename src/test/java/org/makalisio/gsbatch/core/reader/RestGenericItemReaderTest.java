@@ -283,4 +283,72 @@ class RestGenericItemReaderTest {
                 .tag("error", "json_extraction")
                 .counter().count()).isEqualTo(1.0);
     }
+
+    // ── Restart ──────────────────────────────────────────────────────────────
+
+    private static final String THREE_ORDERS =
+            "{\"data\":[{\"id\":\"1\"},{\"id\":\"2\"},{\"id\":\"3\"}]}";
+
+    @Test
+    void update_storesNumberOfItemsRead() throws Exception {
+        RestGenericItemReader reader = reader(sourceConfig("https://api.example.com/orders"), Map.of());
+        server.expect(requestTo("https://api.example.com/orders"))
+                .andRespond(withSuccess(THREE_ORDERS, MediaType.APPLICATION_JSON));
+        ExecutionContext context = new ExecutionContext();
+        reader.open(context);
+
+        reader.read();
+        reader.read();
+        reader.update(context);
+
+        assertThat(context.getInt(RestGenericItemReader.ITEMS_READ_KEY)).isEqualTo(2);
+    }
+
+    @Test
+    void open_afterRestart_skipsAlreadyCommittedItems() throws Exception {
+        RestGenericItemReader reader = reader(sourceConfig("https://api.example.com/orders"), Map.of());
+        server.expect(requestTo("https://api.example.com/orders"))
+                .andRespond(withSuccess(THREE_ORDERS, MediaType.APPLICATION_JSON));
+        ExecutionContext context = new ExecutionContext();
+        context.putInt(RestGenericItemReader.ITEMS_READ_KEY, 2);
+
+        reader.open(context);
+
+        assertThat(reader.read().getString("id")).isEqualTo("3");
+        assertThat(reader.read()).isNull();
+
+        reader.update(context);
+        assertThat(context.getInt(RestGenericItemReader.ITEMS_READ_KEY)).isEqualTo(3);
+    }
+
+    @Test
+    void open_afterRestartWithMoreCommittedThanAvailable_endsCleanly() throws Exception {
+        RestGenericItemReader reader = reader(sourceConfig("https://api.example.com/orders"), Map.of());
+        server.expect(requestTo("https://api.example.com/orders"))
+                .andRespond(withSuccess(THREE_ORDERS, MediaType.APPLICATION_JSON));
+        ExecutionContext context = new ExecutionContext();
+        context.putInt(RestGenericItemReader.ITEMS_READ_KEY, 10);
+
+        reader.open(context);
+
+        assertThat(reader.read()).isNull();
+    }
+
+    @Test
+    void read_unconvertibleValue_failsInsteadOfPassingRawValueThrough() throws Exception {
+        SourceConfig config = sourceConfig("https://api.example.com/orders");
+        ColumnConfig amount = new ColumnConfig();
+        amount.setName("amount");
+        amount.setType("LONG");
+        config.setColumns(List.of(amount));
+        RestGenericItemReader reader = reader(config, Map.of());
+        server.expect(requestTo("https://api.example.com/orders"))
+                .andRespond(withSuccess("{\"data\":[{\"amount\":\"12,5 EUR\"}]}", MediaType.APPLICATION_JSON));
+        reader.open(new ExecutionContext());
+
+        assertThatThrownBy(reader::read)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("12,5 EUR")
+                .hasMessageContaining("'amount'");
+    }
 }
