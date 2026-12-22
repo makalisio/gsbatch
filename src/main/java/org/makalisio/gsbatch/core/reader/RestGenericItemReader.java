@@ -28,7 +28,7 @@ import org.makalisio.gsbatch.core.model.RestConfig;
 import org.makalisio.gsbatch.core.model.SourceConfig;
 import org.makalisio.gsbatch.core.reader.pagination.PaginationHandler;
 import org.makalisio.gsbatch.core.util.VariableResolver;
-import org.springframework.batch.item.ItemStreamReader;
+import org.springframework.batch.infrastructure.item.ItemStreamReader;
 import org.springframework.http.*;
 import org.springframework.retry.support.RetryTemplate;
 import org.springframework.web.client.RestTemplate;
@@ -139,7 +139,7 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
     // ─────────────────────────────────────────────────────────────────────────
 
     @Override
-    public void open(org.springframework.batch.item.ExecutionContext executionContext) {
+    public void open(org.springframework.batch.infrastructure.item.ExecutionContext executionContext) {
         log.info("Opening REST reader for source '{}'", sourceConfig.getName());
 
         // Resolve URL, query params, headers, and body once
@@ -181,7 +181,7 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
     }
 
     @Override
-    public void update(org.springframework.batch.item.ExecutionContext executionContext) {
+    public void update(org.springframework.batch.infrastructure.item.ExecutionContext executionContext) {
         executionContext.putInt(ITEMS_READ_KEY, itemsRead);
     }
 
@@ -371,7 +371,7 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
      * {@code String} URL, which would double-encode the {@code %} signs.</p>
      */
     private URI buildUrl(String baseUrl, Map<String, String> queryParams) {
-        UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(baseUrl);
+        UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(baseUrl);
         Map<String, Object> variables = new HashMap<>();
 
         int index = 0;
@@ -421,7 +421,7 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
             return new HttpEntity<>(resolvedHeaders);
         }
 
-        if (!resolvedHeaders.containsKey(HttpHeaders.CONTENT_TYPE)) {
+        if (!resolvedHeaders.containsHeader(HttpHeaders.CONTENT_TYPE)) {
             resolvedHeaders.setContentType(MediaType.APPLICATION_JSON);
         }
 

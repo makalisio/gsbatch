@@ -24,10 +24,10 @@ import org.makalisio.gsbatch.core.model.RestAuthType;
 import org.makalisio.gsbatch.core.model.RestConfig;
 import org.makalisio.gsbatch.core.model.SourceConfig;
 import org.makalisio.gsbatch.core.util.VariableResolver;
-import org.springframework.batch.item.ItemStreamReader;
+import org.springframework.batch.infrastructure.item.ItemStreamReader;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.retry.RetryContext;
 import org.springframework.retry.RetryListener;
@@ -129,9 +129,10 @@ public class RestGenericItemReaderBuilder {
     // ─────────────────────────────────────────────────────────────────────────
 
     RestTemplate buildRestTemplate(RestConfig restConfig, String sourceName) {
-        RestTemplateBuilder builder = new RestTemplateBuilder()
-                .setConnectTimeout(Duration.ofMillis(restConfig.getConnectionTimeout()))
-                .setReadTimeout(Duration.ofMillis(restConfig.getReadTimeout()));
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(restConfig.getConnectionTimeout());
+        requestFactory.setReadTimeout(restConfig.getReadTimeout());
+        RestTemplate restTemplate = new RestTemplate(requestFactory);
 
         // Add authentication interceptor if configured
         RestAuthType authType = restConfig.getAuth().getAuthType();
@@ -143,7 +144,7 @@ public class RestGenericItemReaderBuilder {
 
                 log.debug("Source '{}' - API_KEY auth configured (header: {})", sourceName, headerName);
 
-                builder = builder.interceptors((ClientHttpRequestInterceptor) (request, body, execution) -> {
+                restTemplate.getInterceptors().add((ClientHttpRequestInterceptor) (request, body, execution) -> {
                     request.getHeaders().set(headerName, apiKey);
                     return execution.execute(request, body);
                 });
@@ -153,7 +154,7 @@ public class RestGenericItemReaderBuilder {
 
                 log.debug("Source '{}' - BEARER auth configured", sourceName);
 
-                builder = builder.interceptors((ClientHttpRequestInterceptor) (request, body, execution) -> {
+                restTemplate.getInterceptors().add((ClientHttpRequestInterceptor) (request, body, execution) -> {
                     request.getHeaders().setBearerAuth(token);
                     return execution.execute(request, body);
                 });
@@ -163,7 +164,7 @@ public class RestGenericItemReaderBuilder {
             case NONE -> { /* no authentication */ }
         }
 
-        return builder.build();
+        return restTemplate;
     }
 
     // ─────────────────────────────────────────────────────────────────────────

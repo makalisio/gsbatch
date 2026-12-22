@@ -136,7 +136,7 @@ public class SqlFileLoader {
 
     /**
      * Loads a SQL file, resolves variables from jobParameters,
-     * and returns a {@link LoadedSql} ready for the {@link org.springframework.batch.item.database.JdbcCursorItemReader}.
+     * and returns a {@link LoadedSql} ready for the {@link org.springframework.batch.infrastructure.item.database.JdbcCursorItemReader}.
      *
      * @param config        the YAML source configuration
      * @param jobParameters all job parameters (Map String → Object)

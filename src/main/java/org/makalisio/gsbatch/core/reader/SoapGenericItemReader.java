@@ -24,7 +24,7 @@ import org.makalisio.gsbatch.core.model.GenericRecord;
 import org.makalisio.gsbatch.core.model.SoapConfig;
 import org.makalisio.gsbatch.core.model.SourceConfig;
 import org.makalisio.gsbatch.core.util.VariableResolver;
-import org.springframework.batch.item.ItemStreamReader;
+import org.springframework.batch.infrastructure.item.ItemStreamReader;
 import org.w3c.dom.Document;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
@@ -121,7 +121,7 @@ public class SoapGenericItemReader implements ItemStreamReader<GenericRecord> {
     // ─────────────────────────────────────────────────────────────────────────
 
     @Override
-    public void open(org.springframework.batch.item.ExecutionContext executionContext) {
+    public void open(org.springframework.batch.infrastructure.item.ExecutionContext executionContext) {
         log.info("Opening SOAP reader for source '{}'", sourceConfig.getName());
 
         responseFetched = false;
@@ -172,7 +172,7 @@ public class SoapGenericItemReader implements ItemStreamReader<GenericRecord> {
     }
 
     @Override
-    public void update(org.springframework.batch.item.ExecutionContext executionContext) {
+    public void update(org.springframework.batch.infrastructure.item.ExecutionContext executionContext) {
         executionContext.putInt(ITEMS_READ_KEY, itemsRead);
     }
 

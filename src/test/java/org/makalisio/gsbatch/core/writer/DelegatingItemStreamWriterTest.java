@@ -17,10 +17,10 @@ package org.makalisio.gsbatch.core.writer;
 
 import org.junit.jupiter.api.Test;
 import org.makalisio.gsbatch.core.model.GenericRecord;
-import org.springframework.batch.item.Chunk;
-import org.springframework.batch.item.ExecutionContext;
-import org.springframework.batch.item.ItemStreamWriter;
-import org.springframework.batch.item.ItemWriter;
+import org.springframework.batch.infrastructure.item.Chunk;
+import org.springframework.batch.infrastructure.item.ExecutionContext;
+import org.springframework.batch.infrastructure.item.ItemStreamWriter;
+import org.springframework.batch.infrastructure.item.ItemWriter;
 
 import java.util.List;
 

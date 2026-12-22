@@ -24,8 +24,8 @@ import org.makalisio.gsbatch.core.model.StepConfig;
 import org.makalisio.gsbatch.core.model.WriterConfig;
 import org.makalisio.gsbatch.core.util.BeanNameResolver;
 import org.springframework.batch.core.step.tasklet.Tasklet;
-import org.springframework.batch.item.ItemProcessor;
-import org.springframework.batch.item.ItemWriter;
+import org.springframework.batch.infrastructure.item.ItemProcessor;
+import org.springframework.batch.infrastructure.item.ItemWriter;
 import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Component;
 

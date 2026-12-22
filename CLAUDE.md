@@ -34,7 +34,7 @@ The test suite lives in `src/test/` — unit tests (JUnit 5 + Mockito 5 + Assert
 
 ## Architecture Overview
 
-**gsbatch** is a Spring Batch 5 framework library (JAR, not executable) for configuration-driven data ingestion. Consumers depend on it and provide their own Spring Boot app and YAML source configs.
+**gsbatch** is a Spring Batch 6 / Spring Boot 4 framework library (JAR, not executable) for configuration-driven data ingestion. Consumers depend on it and provide their own Spring Boot app and YAML source configs.
 
 ### Execution Flow
 

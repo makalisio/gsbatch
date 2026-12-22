@@ -25,7 +25,7 @@ import org.makalisio.gsbatch.core.model.WriterConfig;
 import org.makalisio.gsbatch.core.reader.SqlFileLoader;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.batch.item.ItemWriter;
+import org.springframework.batch.infrastructure.item.ItemWriter;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.context.ApplicationContext;
 
