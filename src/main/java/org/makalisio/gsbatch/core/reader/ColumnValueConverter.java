@@ -80,10 +80,46 @@ public class ColumnValueConverter {
                 default -> value;
             };
         } catch (Exception e) {
-            log.warn("Failed to convert value '{}' to type {} for column {}: {}",
-                    value, type, column.getName(), e.getMessage());
-            return value;  // Return as-is if conversion fails
+            // Fail fast: handing the raw value downstream would let a malformed date or
+            // number travel the pipeline as a String and be written (or rejected) far
+            // from its cause. Spring Batch surfaces this as a read error (job failure,
+            // or a skip when the step is fault tolerant).
+            throw new IllegalStateException(String.format(
+                    "Cannot convert value '%s' to type %s for column '%s'%s: %s",
+                    value, type, column.getName(),
+                    column.getFormat() != null && !column.getFormat().isBlank()
+                            ? " (format '" + column.getFormat() + "')" : "",
+                    e.getMessage()), e);
         }
+    }
+
+    /**
+     * Applies the column's {@code defaultValue} and {@code required} rules to a raw
+     * extracted value, before any type conversion.
+     *
+     * <p>A value is "missing" when it is {@code null} or a blank string. A missing value
+     * is replaced by {@link ColumnConfig#getDefaultValue()} when one is configured;
+     * if it is still missing and the column is {@link ColumnConfig#isRequired() required},
+     * the record is rejected.</p>
+     *
+     * @param value  the raw extracted value, possibly {@code null}
+     * @param column the column configuration
+     * @return the value to convert (possibly the default), or {@code null} if missing and optional
+     * @throws IllegalStateException if the column is required and no value or default is available
+     */
+    public Object applyMissingValueRules(Object value, ColumnConfig column) {
+        boolean missing = value == null || (value instanceof String str && str.isBlank());
+        if (!missing) {
+            return value;
+        }
+        if (column.getDefaultValue() != null) {
+            return column.getDefaultValue();
+        }
+        if (column.isRequired()) {
+            throw new IllegalStateException(
+                    "Required column '" + column.getName() + "' is missing or empty and has no defaultValue");
+        }
+        return value == null ? null : value;
     }
 
     private Object convertToString(Object value, ColumnConfig column) {

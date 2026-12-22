@@ -102,4 +102,64 @@ class CursorPaginationHandlerTest {
         handler.onPageFetched(List.of(new GenericRecord()), "{\"meta\":{}}");
         assertThat(handler.isDone()).isTrue();
     }
+
+    // ── guards against non-terminating APIs ──────────────────────────────────
+
+    @Test
+    void onPageFetched_sameCursorReturnedTwice_failsInsteadOfLooping() {
+        CursorPaginationHandler handler = handler();
+        String page = "{\"meta\":{\"nextCursor\":\"same\"}}";
+
+        handler.onPageFetched(List.of(new GenericRecord()), page);
+
+        assertThatThrownBy(() -> handler.onPageFetched(List.of(new GenericRecord()), page))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Pagination loop detected")
+                .hasMessageContaining("same");
+    }
+
+    @Test
+    void onPageFetched_cursorCycleAcrossSeveralPages_isDetected() {
+        CursorPaginationHandler handler = handler();
+
+        handler.onPageFetched(List.of(new GenericRecord()), "{\"meta\":{\"nextCursor\":\"A\"}}");
+        handler.onPageFetched(List.of(new GenericRecord()), "{\"meta\":{\"nextCursor\":\"B\"}}");
+
+        assertThatThrownBy(() ->
+                handler.onPageFetched(List.of(new GenericRecord()), "{\"meta\":{\"nextCursor\":\"A\"}}"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Pagination loop detected");
+    }
+
+    @Test
+    void onPageFetched_tooManyConsecutiveEmptyPages_fails() {
+        CursorPaginationHandler handler = handler();
+        int max = CursorPaginationHandler.MAX_CONSECUTIVE_EMPTY_PAGES;
+
+        for (int i = 1; i < max; i++) {
+            handler.onPageFetched(List.of(), "{\"meta\":{\"nextCursor\":\"c" + i + "\"}}");
+        }
+
+        assertThatThrownBy(() ->
+                handler.onPageFetched(List.of(), "{\"meta\":{\"nextCursor\":\"cLast\"}}"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("not progressing");
+    }
+
+    @Test
+    void onPageFetched_emptyPageFollowedByDataPage_resetsEmptyCounter() {
+        CursorPaginationHandler handler = handler();
+        int max = CursorPaginationHandler.MAX_CONSECUTIVE_EMPTY_PAGES;
+
+        for (int i = 1; i < max; i++) {
+            handler.onPageFetched(List.of(), "{\"meta\":{\"nextCursor\":\"a" + i + "\"}}");
+        }
+        handler.onPageFetched(List.of(new GenericRecord()), "{\"meta\":{\"nextCursor\":\"data\"}}");
+
+        // counter was reset: another max-1 empty pages are tolerated
+        for (int i = 1; i < max; i++) {
+            handler.onPageFetched(List.of(), "{\"meta\":{\"nextCursor\":\"b" + i + "\"}}");
+        }
+        assertThat(handler.isDone()).isFalse();
+    }
 }

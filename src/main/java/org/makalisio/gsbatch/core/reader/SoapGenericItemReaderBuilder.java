@@ -248,11 +248,8 @@ public class SoapGenericItemReaderBuilder {
             String username = VariableResolver.resolveEnvVariables(config.getAuth().getUsername(), "soap.auth.username");
             String password = VariableResolver.resolveEnvVariables(config.getAuth().getPassword(), "soap.auth.password");
 
-            String auth = username + ":" + password;
-            byte[] encodedAuth = java.util.Base64.getEncoder().encode(auth.getBytes());
-            String authHeader = "Basic " + new String(encodedAuth);
-
-            headers.set("Authorization", authHeader);
+            // UTF-8 explicitly: the platform default charset would corrupt non-ASCII credentials
+            headers.setBasicAuth(username, password, java.nio.charset.StandardCharsets.UTF_8);
             log.debug("Source '{}' - Basic auth header added", sourceName);
         }
 

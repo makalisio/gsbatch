@@ -210,6 +210,8 @@
           "description": "JsonPath expression selecting the array (or single object) of items in the response body."
         },
         "pagination": { "$ref": "#/definitions/restPaginationConfig" },
+        "connectionTimeout": { "type": "integer", "minimum": 1, "default": 30000, "description": "HTTP connection timeout in milliseconds." },
+        "readTimeout": { "type": "integer", "minimum": 1, "default": 60000, "description": "HTTP read timeout in milliseconds." },
         "retry": { "$ref": "#/definitions/restRetryConfig" }
       }
     },
