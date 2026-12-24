@@ -15,9 +15,12 @@
  */
 package org.makalisio.gsbatch.core.reader;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.Configuration;
 import com.jayway.jsonpath.JsonPath;
 import com.jayway.jsonpath.Option;
+import com.jayway.jsonpath.spi.json.JacksonJsonProvider;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import lombok.extern.slf4j.Slf4j;
@@ -126,8 +129,13 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
         this.retryTemplate = retryTemplate;
         this.metrics = new GsbatchMetrics(meterRegistry, sourceConfig.getName(), "rest-reader");
 
-        // JsonPath configuration: suppress exceptions, return null for missing paths
+        // JsonPath configuration: suppress exceptions, return null for missing paths.
+        // JSON decimals are parsed as BigDecimal: the default provider (json-smart) turns
+        // decimals of up to 18 characters into Double, which rounds some of them
+        // (9007199254740993.5) and drops the scale (10.50) before the column type is read.
         this.jsonPathConfig = Configuration.builder()
+                .jsonProvider(new JacksonJsonProvider(new ObjectMapper()
+                        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)))
                 .options(Option.SUPPRESS_EXCEPTIONS, Option.DEFAULT_PATH_LEAF_TO_NULL)
                 .build();
 

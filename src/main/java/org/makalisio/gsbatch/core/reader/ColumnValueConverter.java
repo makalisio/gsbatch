@@ -19,6 +19,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.makalisio.gsbatch.core.model.ColumnConfig;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -73,7 +74,8 @@ public class ColumnValueConverter {
             return switch (type) {
                 case "STRING" -> convertToString(value, column);
                 case "INTEGER", "LONG" -> convertToLong(value);
-                case "DECIMAL", "DOUBLE" -> convertToDouble(value);
+                case "DECIMAL" -> convertToBigDecimal(value);
+                case "DOUBLE" -> convertToDouble(value);
                 case "BOOLEAN" -> convertToBoolean(value);
                 case "DATE" -> convertToDate(value, column.getFormat());
                 case "DATETIME" -> convertToDateTime(value, column.getFormat());
@@ -141,6 +143,18 @@ public class ColumnValueConverter {
             return number.longValue();
         }
         return Long.parseLong(trimmed(value));
+    }
+
+    /**
+     * Exact decimal conversion, for amounts and prices. Numbers go through their text
+     * form: {@code new BigDecimal(0.1d)} would expose the binary approximation
+     * (0.1000000000000000055...) instead of 0.1.
+     */
+    private BigDecimal convertToBigDecimal(Object value) {
+        if (value instanceof BigDecimal decimal) {
+            return decimal;
+        }
+        return new BigDecimal(trimmed(value));
     }
 
     private Double convertToDouble(Object value) {

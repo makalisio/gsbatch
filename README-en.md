@@ -5,6 +5,8 @@ Stack: Java 21 · Spring Boot 4.2.x · Spring Batch 6
 
 > **Version 2.0 — migration to Spring Boot 4 / Spring Framework 7 / Spring Batch 6.** Breaking change for consumers: Spring Batch moved its item API to `org.springframework.batch.infrastructure.item.*` (and `...infrastructure.repeat.*`), and `Job`, `Step`, `StepContribution`, `JobExecution`, `JobParameters` to `core.job.*` / `core.step.*` / `core.job.parameters.*`. Custom readers, writers and tasklets must update their imports. `spring-retry` is no longer managed by Boot, so it is pinned by gsbatch.
 
+> **`DECIMAL` is now exact (`BigDecimal`).** Breaking change: a `DECIMAL` column of a REST or SOAP source now holds a `BigDecimal` instead of a `Double`. Replace `(Double) record.get("...")` casts with `record.getBigDecimal("...")`. `getDouble()` still works but remains approximate. The `DOUBLE` type is unchanged. REST responses are also parsed more strictly: non-compliant JSON (trailing comma, unquoted key) fails the read.
+
 
 > Documentation available in: [Français](README-fr.md) · **English**
 
@@ -156,6 +158,7 @@ public class GenericRecord {
     String  getString(String name)
     Integer getInteger(String name)
     Double  getDouble(String name)
+    BigDecimal getBigDecimal(String name)   // amounts: exact
     Long    getLong(String name)
     Map<String, Object> getValues()   // unmodifiable
 }
@@ -180,7 +183,7 @@ YAML root object. Fields common to all types:
 | Field | Description |
 |-------|-------------|
 | `name` | Column name |
-| `type` | `STRING`, `INTEGER`, `DECIMAL`, `DATE`, `BOOLEAN` |
+| `type` | `STRING`, `INTEGER`, `LONG`, `DECIMAL` (exact, `BigDecimal`), `DOUBLE`, `DATE`, `DATETIME`, `BOOLEAN` |
 | `format` | Format for dates / numbers |
 | `required` | Fails the read if the value is missing or blank (unless `defaultValue` is set) |
 | `defaultValue` | Used when the value is missing or blank, then converted to the column `type` |
@@ -647,7 +650,7 @@ public class TradesProcessor implements ItemProcessor<GenericRecord, GenericReco
         }
         // Enrichment
         if ("EUR".equals(item.getString("currency"))) {
-            item.put("priceUSD", item.getDouble("price") * 1.1);
+            item.put("priceUSD", item.getBigDecimal("price").multiply(new BigDecimal("1.1")));
         }
         return item;
     }
@@ -677,7 +680,7 @@ public class TradesWriter implements ItemWriter<GenericRecord> {
         Trade trade = new Trade();
         trade.setTradeId(record.getString("tradeId"));
         trade.setQuantity(record.getInteger("quantity"));
-        trade.setPrice(record.getDouble("price"));
+        trade.setPrice(record.getBigDecimal("price"));
         return trade;
     }
 }

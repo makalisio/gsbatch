@@ -18,6 +18,7 @@ package org.makalisio.gsbatch.core.reader;
 import org.junit.jupiter.api.Test;
 import org.makalisio.gsbatch.core.model.ColumnConfig;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -99,7 +100,37 @@ class ColumnValueConverterTest {
 
     @Test
     void convert_double_fromString_parses() {
-        assertThat(converter.convert("3.14", column("DECIMAL"))).isEqualTo(3.14);
+        assertThat(converter.convert("3.14", column("DOUBLE"))).isEqualTo(3.14);
+    }
+
+    @Test
+    void convert_decimal_fromString_keepsAllDigits() {
+        assertThat(converter.convert(" 12345678901234567.89 ", column("DECIMAL")))
+                .isEqualTo(new BigDecimal("12345678901234567.89"));
+    }
+
+    @Test
+    void convert_decimal_fromBigDecimal_keepsScale() {
+        assertThat(converter.convert(new BigDecimal("10.50"), column("DECIMAL")))
+                .isEqualTo(new BigDecimal("10.50"));
+    }
+
+    @Test
+    void convert_decimal_fromDouble_doesNotExposeBinaryApproximation() {
+        assertThat(converter.convert(0.1, column("DECIMAL"))).isEqualTo(new BigDecimal("0.1"));
+    }
+
+    @Test
+    void convert_decimal_fromInteger_returnsBigDecimal() {
+        assertThat(converter.convert(20, column("DECIMAL"))).isEqualTo(new BigDecimal("20"));
+    }
+
+    @Test
+    void convert_unparsableDecimal_failsWithColumnAndValueInMessage() {
+        assertThatThrownBy(() -> converter.convert("12,5 EUR", column("DECIMAL")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("12,5 EUR")
+                .hasMessageContaining("DECIMAL");
     }
 
     // ── BOOLEAN ───────────────────────────────────────────────────────────────
