@@ -31,7 +31,7 @@ import org.makalisio.gsbatch.core.model.GenericRecord;
  * @param record          the record, or {@code null} in the READ phase. It may hold sensitive
  *                        data: the handlers provided by gsbatch never store nor log it
  * @author Makalisio
- * @since 2.0.0
+ * @since 3.0.0
  */
 public record RejectedRecord(String sourceName, long jobExecutionId, long stepExecutionId, Phase phase,
                              Long position, String errorType, String message, GenericRecord record) {

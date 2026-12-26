@@ -31,7 +31,7 @@ import java.util.Set;
  * Turns Spring Batch skips into {@link RejectedRecord}s for the {@link RejectHandler}.
  *
  * @author Makalisio
- * @since 2.0.0
+ * @since 3.0.0
  */
 public class RejectSkipListener implements SkipListener<GenericRecord, GenericRecord> {
 

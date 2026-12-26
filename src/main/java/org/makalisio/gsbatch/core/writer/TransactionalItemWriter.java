@@ -24,7 +24,7 @@ import org.springframework.batch.infrastructure.item.ItemWriter;
  * Writes each chunk in a transaction of the secondary database: all of it, or nothing.
  *
  * @author Makalisio
- * @since 2.0.0
+ * @since 3.0.0
  * @see SecondaryTransaction
  */
 public class TransactionalItemWriter extends DelegatingItemStreamWriter {

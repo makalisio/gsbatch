@@ -3,20 +3,7 @@
 **Generic Spring Batch ingestion framework**
 Stack : Java 21 · Spring Boot 4.2.x · Spring Batch 6
 
-> **Version 2.0 — migration vers Spring Boot 4 / Spring Framework 7 / Spring Batch 6.** Changement cassant pour les consommateurs : Spring Batch a déplacé l'API des items vers `org.springframework.batch.infrastructure.item.*` (et `...infrastructure.repeat.*`), et `Job`, `Step`, `StepContribution`, `JobExecution`, `JobParameters` vers `core.job.*` / `core.step.*` / `core.job.parameters.*`. Les readers, writers et tasklets personnalisés doivent mettre à jour leurs imports. `spring-retry` n'étant plus géré par Boot, gsbatch en fixe la version.
-
-> **`DECIMAL` devient exact (`BigDecimal`).** Changement cassant : une colonne `DECIMAL` d'une source REST ou SOAP contient désormais un `BigDecimal`, et non plus un `Double`. Remplacer les casts `(Double) record.get("...")` par `record.getBigDecimal("...")`. `getDouble()` fonctionne toujours, mais reste approximatif. Le type `DOUBLE` est inchangé. Les réponses REST sont aussi lues plus strictement : un JSON non conforme (virgule finale, clé sans guillemets) fait échouer la lecture.
-
-> **Les valeurs invalides ne deviennent plus `null`.** Changement cassant :
-> - **`GenericRecord`** : `getInteger()`, `getLong()` et `getDouble()` lèvent une exception si la valeur est présente mais invalide (ex. `1000.50` lu par `getInteger()`). `null` signifie : valeur absente ou vide.
-> - **CSV** : les valeurs sont converties selon le `type` déclaré. Pour des nombres à virgule (`1234,56`), ajouter `decimalSeparator: ","`. Déclarer `STRING` pour garder le texte brut.
-> - **SQL** : une colonne déclarée mais absente de la requête fait échouer la lecture ; `required` et `defaultValue` sont appliqués.
-> - **`BOOLEAN`** (REST, SOAP, CSV) : seuls `true` et `false` sont acceptés. Avant, toute autre valeur (`Y`, `1`) devenait `false`.
-
-> **`onError: SKIP` n'ignore plus que les erreurs de données.** Changement cassant : une panne technique, ou une exception quelconque d'un processor ou d'un writer, fait échouer le job. Pour rejeter un enregistrement, lever `InvalidRecordException`. Voir [Avec writer SQL](#avec-writer-sql).
-
-> **Une base secondaire exige son gestionnaire de transactions.** Changement cassant : un `dataSourceBean` de `writer`, `preprocessing` ou `postprocessing` autre que la base principale doit être accompagné de `transactionManagerBean`, sinon le job échoue. Voir [Écrire dans une base secondaire](#écrire-dans-une-base-secondaire).
-
+> **Version 3.0 — données plus sûres, avec des changements cassants.** Avant de mettre à jour, lire [Migration](#11-migration). La 2.0.0 est déconseillée pour des données financières : elle peut arrondir des montants et ignorer des erreurs sans les signaler.
 
 > Documentation disponible en : **Français** · [English](README-en.md)
 
@@ -38,6 +25,7 @@ Stack : Java 21 · Spring Boot 4.2.x · Spring Batch 6
 8. [Opérations](#8-opérations)
 9. [Diagnostic des erreurs courantes](#9-diagnostic-des-erreurs-courantes)
 10. [Feuille de route](#10-feuille-de-route)
+11. [Migration](#11-migration)
 
 ---
 
@@ -1051,6 +1039,34 @@ rest:
 - Connecteurs cloud : S3, Azure Blob, GCS
 - Ingestion incrémentale (CDC)
 - Détection automatique de schéma
+
+---
+
+## 11. Migration
+
+### De la 2.0 à la 3.0
+
+| Sujet | Avant (2.0) | Maintenant (3.0) | À faire |
+|-------|-------------|------------------|---------|
+| `DECIMAL` (REST, SOAP) | `Double`, arrondi possible | `BigDecimal` exact | Remplacer `(Double) record.get("x")` par `record.getBigDecimal("x")` |
+| `getInteger()`, `getLong()`, `getDouble()` | `null` si la valeur est invalide | Exception. `null` = absente ou vide | Vérifier les tests `== null` |
+| CSV | Tout en `String` | Converti selon `type` | Nombres à virgule : `decimalSeparator: ","`. Texte brut : `type: STRING` |
+| CSV, valeur vide facultative | Chaîne vide | `null`, sauf en `STRING` | Vérifier processors et writers |
+| SQL, colonne déclarée absente de la requête | `null` | Le job échoue | Aligner `columns` et le `SELECT` |
+| SQL, `required` et `defaultValue` | Ignorés | Appliqués | Vérifier les valeurs déclarées |
+| SQL, `TIMESTAMP` Oracle et `CLOB` | Types du driver | `java.sql.Timestamp` et `String` | Retirer les conversions spécifiques |
+| `BOOLEAN` | Tout sauf `true` donnait `false` | Seuls `true` et `false` sont acceptés | `Y`/`N`, `1`/`0` : passer en `STRING` |
+| JSON non conforme (virgule finale...) | Toléré | Le job échoue | Corriger l'API |
+| `onError: SKIP` | Ignorait toute exception | Ignore les erreurs de données | Lever `InvalidRecordException` pour rejeter un enregistrement |
+| `dataSourceBean` secondaire en écriture | Sans transaction | `transactionManagerBean` obligatoire | L'ajouter, et utiliser des `MERGE` |
+
+Attention aux casts : `(Double) record.get("x")` compile toujours, mais échoue à l'exécution.
+
+Nouveautés : [rejets tracés](#avec-writer-sql) (`RejectHandler`, `JdbcRejectHandler`), `getBigDecimal()`, `getSourcePosition()`, `decimalSeparator`.
+
+### De la 1.0 à la 2.0
+
+Passage à Spring Boot 4, Spring Framework 7 et Spring Batch 6. Changement cassant pour les consommateurs : Spring Batch a déplacé l'API des items vers `org.springframework.batch.infrastructure.item.*` (et `...infrastructure.repeat.*`), et `Job`, `Step`, `StepContribution`, `JobExecution`, `JobParameters` vers `core.job.*` / `core.step.*` / `core.job.parameters.*`. Les readers, writers et tasklets personnalisés doivent mettre à jour leurs imports. `spring-retry` n'étant plus géré par Boot, gsbatch en fixe la version.
 
 ---
 

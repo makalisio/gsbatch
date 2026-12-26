@@ -24,7 +24,7 @@ package org.makalisio.gsbatch.core.exception;
  * record than needed.</p>
  *
  * @author Makalisio
- * @since 2.0.0
+ * @since 3.0.0
  */
 public class InvalidRecordException extends IllegalStateException {
 
