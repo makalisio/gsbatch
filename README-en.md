@@ -1051,6 +1051,7 @@ rest:
 | CSV, blank optional value | Empty string | `null`, except for `STRING` | Check processors and writers |
 | SQL, declared column missing from the query | `null` | The job fails | Align `columns` with the `SELECT` |
 | SQL, `required` and `defaultValue` | Ignored | Applied | Check the declared values |
+| SQL, Oracle `TIMESTAMP` and `CLOB` | Driver types | `java.sql.Timestamp` and `String` | Remove specific conversions |
 | `BOOLEAN` | Anything but `true` gave `false` | Only `true` and `false` are accepted | `Y`/`N`, `1`/`0`: use `STRING` |
 | Non-compliant JSON (trailing comma...) | Tolerated | The job fails | Fix the API |
 | `onError: SKIP` | Skipped any exception | Skips data errors | Throw `InvalidRecordException` to reject a record |

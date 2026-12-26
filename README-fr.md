@@ -1054,6 +1054,7 @@ rest:
 | CSV, valeur vide facultative | Chaîne vide | `null`, sauf en `STRING` | Vérifier processors et writers |
 | SQL, colonne déclarée absente de la requête | `null` | Le job échoue | Aligner `columns` et le `SELECT` |
 | SQL, `required` et `defaultValue` | Ignorés | Appliqués | Vérifier les valeurs déclarées |
+| SQL, `TIMESTAMP` Oracle et `CLOB` | Types du driver | `java.sql.Timestamp` et `String` | Retirer les conversions spécifiques |
 | `BOOLEAN` | Tout sauf `true` donnait `false` | Seuls `true` et `false` sont acceptés | `Y`/`N`, `1`/`0` : passer en `STRING` |
 | JSON non conforme (virgule finale...) | Toléré | Le job échoue | Corriger l'API |
 | `onError: SKIP` | Ignorait toute exception | Ignore les erreurs de données | Lever `InvalidRecordException` pour rejeter un enregistrement |
