@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
  * rolled back, together with the chunk they belong to.</p>
  *
  * @author Makalisio
- * @since 2.0.0
+ * @since 3.0.0
  */
 public class JdbcRejectHandler implements RejectHandler {
 

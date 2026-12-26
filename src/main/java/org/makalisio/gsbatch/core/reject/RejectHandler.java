@@ -26,7 +26,7 @@ package org.makalisio.gsbatch.core.reject;
  * fails the job: a reject is never lost silently.</p>
  *
  * @author Makalisio
- * @since 2.0.0
+ * @since 3.0.0
  */
 @FunctionalInterface
 public interface RejectHandler {

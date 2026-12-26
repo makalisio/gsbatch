@@ -41,7 +41,7 @@ import javax.sql.DataSource;
  * Writes to a secondary database should therefore be idempotent (e.g. {@code MERGE}).</p>
  *
  * @author Makalisio
- * @since 2.0.0
+ * @since 3.0.0
  */
 public final class SecondaryTransaction {
 

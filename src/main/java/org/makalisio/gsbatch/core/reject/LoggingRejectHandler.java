@@ -21,7 +21,7 @@ import lombok.extern.slf4j.Slf4j;
  * Default {@link RejectHandler}: one WARN log per reject, without the record content.
  *
  * @author Makalisio
- * @since 2.0.0
+ * @since 3.0.0
  */
 @Slf4j
 public class LoggingRejectHandler implements RejectHandler {

@@ -29,7 +29,7 @@ import java.sql.SQLException;
  * down, wrong SQL or YAML, bug) is not the record's fault: it fails the job.
  *
  * @author Makalisio
- * @since 2.0.0
+ * @since 3.0.0
  */
 public class DataErrorSkipPolicy implements SkipPolicy {
 
