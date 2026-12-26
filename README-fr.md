@@ -15,6 +15,8 @@ Stack : Java 21 · Spring Boot 4.2.x · Spring Batch 6
 
 > **`onError: SKIP` n'ignore plus que les erreurs de données.** Changement cassant : une panne technique, ou une exception quelconque d'un processor ou d'un writer, fait échouer le job. Pour rejeter un enregistrement, lever `InvalidRecordException`. Voir [Avec writer SQL](#avec-writer-sql).
 
+> **Une base secondaire exige son gestionnaire de transactions.** Changement cassant : un `dataSourceBean` de `writer`, `preprocessing` ou `postprocessing` autre que la base principale doit être accompagné de `transactionManagerBean`, sinon le job échoue. Voir [Écrire dans une base secondaire](#écrire-dans-une-base-secondaire).
+
 
 > Documentation disponible en : **Français** · [English](README-en.md)
 
@@ -339,6 +341,26 @@ columns:
   - name: trade_id
     type: STRING
 ```
+
+### Écrire dans une base secondaire
+
+La transaction du step ne couvre que la base principale. Pour écrire ailleurs, déclarer la DataSource **et** son gestionnaire de transactions, sur `writer`, `preprocessing` ou `postprocessing` :
+
+```yaml
+writer:
+  type: SQL
+  sqlDirectory: /opt/batch/sql
+  sqlFile: merge_trades.sql
+  dataSourceBean: reportingDataSource
+  transactionManagerBean: reportingTransactionManager
+```
+
+- Un chunk est écrit en entier ou pas du tout. De même pour les instructions d'un fichier de pre/post processing.
+- Sans `transactionManagerBean`, ou s'il gère une autre base, le job échoue avant de modifier des données.
+- Avec `type: JAVA`, `transactionManagerBean` exécute le bean dans une transaction de ce gestionnaire.
+- Avec plusieurs bases, annoter `@Primary` la DataSource et le gestionnaire de transactions principaux.
+
+> **Ce n'est pas une transaction XA.** La base secondaire est validée en premier, puis la base principale avec l'avancement du job. Si le second commit échoue, le chunk est réécrit à la reprise : utiliser des écritures idempotentes (`MERGE`), pas de simples `INSERT`.
 
 ### Avec writer SQL
 

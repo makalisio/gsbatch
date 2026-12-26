@@ -416,7 +416,8 @@
         "sqlDirectory": { "type": "string", "description": "Required when type=SQL." },
         "sqlFile": { "type": "string", "description": "Required when type=SQL. Must contain a single INSERT/UPDATE/MERGE/DELETE statement." },
         "beanName": { "type": "string", "description": "Required when type=JAVA. Must be a Spring ItemWriter bean." },
-        "dataSourceBean": { "type": "string" },
+        "dataSourceBean": { "type": "string", "description": "DataSource bean of a secondary database. Defaults to the primary DataSource." },
+        "transactionManagerBean": { "type": "string", "description": "Transaction manager bean of the secondary database. Required if dataSourceBean is not the primary DataSource." },
         "onError": {
           "type": "string",
           "enum": ["FAIL", "SKIP"],
@@ -459,7 +460,8 @@
         "sqlDirectory": { "type": "string", "description": "Required when enabled=true and type=SQL." },
         "sqlFile": { "type": "string", "description": "Required when enabled=true and type=SQL. May contain several ';'-separated statements run in one transaction." },
         "beanName": { "type": "string", "description": "Required when enabled=true and type=JAVA. Must be a Spring Tasklet bean." },
-        "dataSourceBean": { "type": "string" }
+        "dataSourceBean": { "type": "string", "description": "DataSource bean of a secondary database. Defaults to the primary DataSource." },
+        "transactionManagerBean": { "type": "string", "description": "Transaction manager bean of the secondary database. Required if dataSourceBean is not the primary DataSource." }
       },
       "allOf": [
         {

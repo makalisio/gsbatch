@@ -31,12 +31,14 @@ import org.springframework.batch.infrastructure.item.ItemStreamWriter;
 import org.springframework.batch.test.JobLauncherTestUtils;
 import org.springframework.batch.test.context.SpringBatchTest;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.batch.core.configuration.annotation.EnableBatchProcessing;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
@@ -91,6 +93,10 @@ class GenericIngestionJobIntegrationTest {
     @Autowired
     private DataSource dataSource;
 
+    @Autowired
+    @Qualifier("secondaryDataSource")
+    private DataSource secondaryDataSource;
+
     @BeforeEach
     void writeCsvAndReset() throws IOException {
         Files.createDirectories(CSV_PATH.getParent());
@@ -103,6 +109,7 @@ class GenericIngestionJobIntegrationTest {
         recordingWriter.reset();
         new JdbcTemplate(dataSource).update("DELETE FROM IT_ORDERS");
         new JdbcTemplate(dataSource).update("DELETE FROM GSBATCH_REJECT");
+        new JdbcTemplate(secondaryDataSource).update("DELETE FROM IT_ORDERS");
     }
 
     private static JobParameters params(String sourceName) {
@@ -226,6 +233,33 @@ class GenericIngestionJobIntegrationTest {
         }
     }
 
+    // ── base secondaire ──────────────────────────────────────────────────────
+
+    @Test
+    void secondaryDatabase_receivesValidRows_andRejectsGoToThePrimary() throws Exception {
+        Files.writeString(SKIP_CSV_PATH, "order_id;amount\nO-1;1.00\n" + "O-".repeat(20) + ";2.00\nO-3;3.00\n");
+
+        assertThat(jobLauncherTestUtils.launchJob(params("it-csv-secondary")).getStatus())
+                .isEqualTo(BatchStatus.COMPLETED);
+
+        assertThat(new JdbcTemplate(secondaryDataSource).queryForList(
+                "SELECT order_id FROM IT_ORDERS ORDER BY order_id", String.class)).containsExactly("O-1", "O-3");
+        assertThat(writtenOrders()).isEmpty();
+        assertThat(rejects()).hasSize(1);
+    }
+
+    @Test
+    void secondaryDatabaseWithoutTransactionManager_failsBeforePreprocessing() throws Exception {
+        Files.writeString(SKIP_CSV_PATH, "order_id;amount\nO-1;1.00\n");
+
+        JobExecution execution = jobLauncherTestUtils.launchJob(params("it-csv-secondary-no-tx"));
+
+        assertThat(execution.getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(execution.getAllFailureExceptions()).anySatisfy(
+                e -> assertThat(e).hasStackTraceContaining("writer.transactionManagerBean"));
+        assertThat(writtenOrders()).as("preprocessing must not have run").isEmpty();
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     //  Test context
     // ─────────────────────────────────────────────────────────────────────────
@@ -236,6 +270,22 @@ class GenericIngestionJobIntegrationTest {
     static class TestConfig {
 
         @Bean
+        DataSource secondaryDataSource() {
+            return new EmbeddedDatabaseBuilder()
+                .setType(EmbeddedDatabaseType.H2)
+                .generateUniqueName(true)
+                .addScript("classpath:sql-it/it-schema.sql")
+                .build();
+        }
+
+        @Bean
+        PlatformTransactionManager secondaryTransactionManager(
+                @Qualifier("secondaryDataSource") DataSource secondaryDataSource) {
+            return new JdbcTransactionManager(secondaryDataSource);
+        }
+
+        @Bean
+        @Primary
         DataSource dataSource() {
             return new EmbeddedDatabaseBuilder()
                 .setType(EmbeddedDatabaseType.H2)
@@ -247,6 +297,7 @@ class GenericIngestionJobIntegrationTest {
         }
 
         @Bean
+        @Primary
         PlatformTransactionManager transactionManager(DataSource dataSource) {
             return new JdbcTransactionManager(dataSource);
         }
