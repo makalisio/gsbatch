@@ -83,7 +83,7 @@ silently never fire.)
 
 ### Key Models
 
-- **`GenericRecord`** — flexible key-value container carrying a single row across all steps. Type-safe accessors: `getString()`, `getInteger()`, `getDouble()`, `getLong()`, `getBigDecimal()` (amounts and prices: exact, fails on an invalid value).
+- **`GenericRecord`** — flexible key-value container carrying a single row across all steps. Type-safe accessors: `getString()`, `getInteger()`, `getDouble()`, `getLong()`, `getBigDecimal()` (amounts and prices: exact). Numeric accessors return `null` only for a missing or blank value and throw on an invalid one.
 - **`SourceConfig`** — YAML root model; loaded and cached via `@Cacheable("sourceConfigs")`.
 - **`ColumnConfig`** — per-column metadata: `type`, `format`, `jsonPath` (REST), `xpath` (SOAP), `required`, `defaultValue`.
 - **`RestConfig`** — REST-specific: URL, method, auth (NONE/API_KEY/BEARER/OAUTH2), pagination strategy (PAGE_SIZE/OFFSET_LIMIT/CURSOR/LINK_HEADER), JsonPath data extraction, retry.

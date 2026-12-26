@@ -7,6 +7,12 @@ Stack: Java 21 · Spring Boot 4.2.x · Spring Batch 6
 
 > **`DECIMAL` is now exact (`BigDecimal`).** Breaking change: a `DECIMAL` column of a REST or SOAP source now holds a `BigDecimal` instead of a `Double`. Replace `(Double) record.get("...")` casts with `record.getBigDecimal("...")`. `getDouble()` still works but remains approximate. The `DOUBLE` type is unchanged. REST responses are also parsed more strictly: non-compliant JSON (trailing comma, unquoted key) fails the read.
 
+> **Invalid values no longer become `null`.** Breaking change:
+> - **`GenericRecord`**: `getInteger()`, `getLong()` and `getDouble()` throw if the value is present but invalid (e.g. `1000.50` read with `getInteger()`). `null` means missing or blank.
+> - **CSV**: values are converted to the declared `type`. Declare `STRING` to keep the raw text, in particular for numbers with a decimal comma (`1234,56`).
+> - **SQL**: a declared column that the query does not return fails the read; `required` and `defaultValue` are applied.
+> - **`BOOLEAN`** (REST, SOAP, CSV): only `true` and `false` are accepted. Any other value (`Y`, `1`) used to become `false`.
+
 
 > Documentation available in: [Français](README-fr.md) · **English**
 
@@ -184,7 +190,7 @@ YAML root object. Fields common to all types:
 |-------|-------------|
 | `name` | Column name |
 | `type` | `STRING`, `INTEGER`, `LONG`, `DECIMAL` (exact, `BigDecimal`), `DOUBLE`, `DATE`, `DATETIME`, `BOOLEAN` |
-| `format` | Format for dates / numbers |
+| `format` | Format for `DATE` and `DATETIME` (ignored for other types) |
 | `required` | Fails the read if the value is missing or blank (unless `defaultValue` is set) |
 | `defaultValue` | Used when the value is missing or blank, then converted to the column `type` |
 | `jsonPath` | JsonPath extraction (REST) |
@@ -378,6 +384,8 @@ columns:
 
 ---
 
+**Conversion**: each value is converted to the column `type`, and an invalid value fails the read. A blank optional value is `null` (or an empty string for `STRING`). Without a `type`, the value stays text. Numbers use a decimal point.
+
 ### 4.2 SQL
 
 ```yaml
@@ -396,6 +404,8 @@ columns:
 ```
 
 ---
+
+**Declared columns**: when `columns` is set, the query must return every declared column, otherwise the read fails. Values keep their JDBC type; `required` and `defaultValue` apply to `NULL` or blank values.
 
 ### 4.3 REST
 

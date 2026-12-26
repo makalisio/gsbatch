@@ -88,7 +88,8 @@ public class GenericRecord {
      * Gets a value as an Integer.
      *
      * @param name the field name
-     * @return the value as Integer, or null if not found or cannot be converted
+     * @return the value as Integer, or null if not found or blank
+     * @throws IllegalStateException if the value is present but is not a valid integer
      */
     public Integer getInteger(String name) {
         Object value = values.get(name);
@@ -98,10 +99,15 @@ public class GenericRecord {
         if (value instanceof Integer) {
             return (Integer) value;
         }
-        try {
-            return Integer.parseInt(value.toString());
-        } catch (NumberFormatException e) {
+        String text = value.toString().trim();
+        if (text.isEmpty()) {
             return null;
+        }
+        try {
+            // Exact: 3.00 is 3, but 1000.50 or an out-of-range value is an error
+            return new BigDecimal(text).intValueExact();
+        } catch (ArithmeticException | NumberFormatException e) {
+            throw invalidNumber(name, value, "integer", e);
         }
     }
 
@@ -109,7 +115,8 @@ public class GenericRecord {
      * Gets a value as an Integer (alias for getInteger).
      *
      * @param name the field name
-     * @return the value as Integer, or null if not found or cannot be converted
+     * @return the value as Integer, or null if not found or blank
+     * @throws IllegalStateException if the value is present but is not a valid integer
      */
     public Integer getInt(String name) {
         return getInteger(name);
@@ -119,7 +126,8 @@ public class GenericRecord {
      * Gets a value as a Long.
      *
      * @param name the field name
-     * @return the value as Long, or null if not found or cannot be converted
+     * @return the value as Long, or null if not found or blank
+     * @throws IllegalStateException if the value is present but is not a valid long
      */
     public Long getLong(String name) {
         Object value = values.get(name);
@@ -129,10 +137,15 @@ public class GenericRecord {
         if (value instanceof Long) {
             return (Long) value;
         }
-        try {
-            return Long.parseLong(value.toString());
-        } catch (NumberFormatException e) {
+        String text = value.toString().trim();
+        if (text.isEmpty()) {
             return null;
+        }
+        try {
+            // Exact: 3.00 is 3, but 1000.50 or an out-of-range value is an error
+            return new BigDecimal(text).longValueExact();
+        } catch (ArithmeticException | NumberFormatException e) {
+            throw invalidNumber(name, value, "long", e);
         }
     }
 
@@ -140,7 +153,8 @@ public class GenericRecord {
      * Gets a value as a Double.
      *
      * @param name the field name
-     * @return the value as Double, or null if not found or cannot be converted
+     * @return the value as Double, or null if not found or blank
+     * @throws IllegalStateException if the value is present but is not a valid double
      */
     public Double getDouble(String name) {
         Object value = values.get(name);
@@ -150,10 +164,14 @@ public class GenericRecord {
         if (value instanceof Double) {
             return (Double) value;
         }
-        try {
-            return Double.parseDouble(value.toString());
-        } catch (NumberFormatException e) {
+        String text = value.toString().trim();
+        if (text.isEmpty()) {
             return null;
+        }
+        try {
+            return Double.parseDouble(text);
+        } catch (NumberFormatException e) {
+            throw invalidNumber(name, value, "double", e);
         }
     }
 
@@ -161,7 +179,7 @@ public class GenericRecord {
      * Gets a value as a BigDecimal. Use this accessor, not {@link #getDouble(String)},
      * for amounts and prices: it never loses precision.
      *
-     * <p>Unlike the other numeric accessors, a value that is present but is not a
+     * <p>As for the other numeric accessors, a value that is present but is not a
      * number is an error, not a {@code null}: an invalid amount must not be mistaken
      * for a missing one.</p>
      *
@@ -184,9 +202,14 @@ public class GenericRecord {
         try {
             return new BigDecimal(text);
         } catch (NumberFormatException e) {
-            throw new IllegalStateException(
-                    "Field '" + name + "' is not a valid decimal number: '" + value + "'", e);
+            throw invalidNumber(name, value, "decimal number", e);
         }
+    }
+
+    private static IllegalStateException invalidNumber(String name, Object value, String expected,
+                                                       RuntimeException cause) {
+        return new IllegalStateException(
+                "Field '" + name + "' is not a valid " + expected + ": '" + value + "'", cause);
     }
 
     /**

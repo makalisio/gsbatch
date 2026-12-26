@@ -145,6 +145,15 @@ class ColumnValueConverterTest {
         assertThat(converter.convert("true", column("BOOLEAN"))).isEqualTo(true);
     }
 
+    @Test
+    void convert_boolean_fromUnknownText_failsInsteadOfReturningFalse() {
+        assertThat(converter.convert("FALSE", column("BOOLEAN"))).isEqualTo(false);
+        assertThatThrownBy(() -> converter.convert("Y", column("BOOLEAN")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("'Y'")
+                .hasMessageContaining("BOOLEAN");
+    }
+
     // ── DATE / DATETIME ───────────────────────────────────────────────────────
 
     @Test

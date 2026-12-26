@@ -30,9 +30,10 @@ import java.util.Map;
 
 /**
  * Converts a raw extracted value (from JsonPath for REST, from XPath text for
- * SOAP) into the type declared by {@link ColumnConfig#getType()}.
+ * SOAP, from the line tokenizer for CSV) into the type declared by {@link ColumnConfig#getType()}.
  *
- * <p>Shared by {@link RestGenericItemReader} and {@link SoapGenericItemReader}
+ * <p>Shared by {@link RestGenericItemReader}, {@link SoapGenericItemReader} and
+ * {@link CsvGenericItemReaderBuilder} (and by the SQL reader, for default values)
  * so that STRING/INTEGER/LONG/DECIMAL/DOUBLE/BOOLEAN/DATE/DATETIME conversion
  * (and the {@link DateTimeFormatter} cache backing DATE/DATETIME) is
  * implemented and tested in one place instead of two near-identical
@@ -60,8 +61,9 @@ public class ColumnValueConverter {
      * @param value  the raw extracted value, or {@code null}
      * @param column the column configuration (its {@code type} is assumed non-blank,
      *               enforced by {@code SourceConfig.validate()} for REST/SOAP sources)
-     * @return the converted value, or the original {@code value} unchanged if
-     *         conversion fails (logged as a warning) or the type is unrecognized
+     * @return the converted value, or the original {@code value} unchanged if the
+     *         type is unrecognized
+     * @throws IllegalStateException if the value cannot be converted to the column type
      */
     public Object convert(Object value, ColumnConfig column) {
         if (value == null) {
@@ -168,7 +170,15 @@ public class ColumnValueConverter {
         if (value instanceof Boolean bool) {
             return bool;
         }
-        return Boolean.parseBoolean(trimmed(value));
+        // Not Boolean.parseBoolean: it turns anything but "true" ("Y", "1", "oui") into false
+        String text = trimmed(value);
+        if ("true".equalsIgnoreCase(text)) {
+            return true;
+        }
+        if ("false".equalsIgnoreCase(text)) {
+            return false;
+        }
+        throw new IllegalArgumentException("expected 'true' or 'false'");
     }
 
     private LocalDate convertToDate(Object value, String format) {

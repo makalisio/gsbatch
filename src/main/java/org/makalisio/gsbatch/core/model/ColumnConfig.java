@@ -45,8 +45,8 @@ public class ColumnConfig {
     private String type;
 
     /**
-     * Optional format string for dates or numbers
-     * Examples: "yyyy-MM-dd" for dates, "#,##0.00" for decimals
+     * Optional format pattern for DATE and DATETIME columns, e.g. "dd/MM/yyyy".
+     * Ignored for other types: numbers must use a dot as decimal separator.
      */
     private String format;
 
