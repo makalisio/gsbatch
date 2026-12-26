@@ -24,6 +24,7 @@ import org.springframework.batch.infrastructure.item.database.JdbcCursorItemRead
 import org.springframework.batch.infrastructure.item.database.builder.JdbcCursorItemReaderBuilder;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.JdbcUtils;
 import org.springframework.stereotype.Component;
 
 import javax.sql.DataSource;
@@ -187,7 +188,7 @@ public class SqlGenericItemReaderBuilder {
                 String name = col.getName();
                 Object value;
                 try {
-                    value = rs.getObject(name);
+                    value = columnValue(rs, rs.findColumn(name));
                 } catch (SQLException e) {
                     throw new IllegalStateException(String.format(
                             "Source '%s' - cannot read column '%s' (is it returned by the SQL query?): %s",
@@ -225,7 +226,7 @@ public class SqlGenericItemReaderBuilder {
             for (int i = 1; i <= count; i++) {
                 String label = meta.getColumnLabel(i);
                 String name = (label != null && !label.isBlank()) ? label : meta.getColumnName(i);
-                record.put(name, rs.getObject(i));
+                record.put(name, columnValue(rs, i));
             }
             record.setSourcePosition((long) rowNum);
             return record;
@@ -235,6 +236,15 @@ public class SqlGenericItemReaderBuilder {
     // ─────────────────────────────────────────────────────────────────────────
     //  Helpers
     // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Column value as a standard Java type. A plain {@code getObject()} hands back driver
+     * classes on Oracle ({@code oracle.sql.TIMESTAMP}) and, for a CLOB, a locator that may no
+     * longer be readable once the cursor has moved on.
+     */
+    private static Object columnValue(ResultSet rs, int index) throws SQLException {
+        return JdbcUtils.getResultSetValue(rs, index);
+    }
 
     /**
      * Resolves the DataSource: uses the named bean if {@code dataSourceBean}

@@ -46,9 +46,12 @@ class DataErrorSkipPolicyTest {
     }
 
     @Test
-    void shouldSkip_oracleValueTooLarge_isADataError() {
+    void shouldSkip_oracleErrors_onlyThoseCausedByTheData() {
         assertThat(policy.shouldSkip(oracle(12899), 0)).isTrue();
+        assertThat(policy.shouldSkip(oracle(1722), 0)).isTrue();
         assertThat(policy.shouldSkip(oracle(1555), 0)).isFalse();
+        // Same code, other database
+        assertThat(policy.shouldSkip(new SQLException("Some MySQL error", "HY000", 1722), 0)).isFalse();
     }
 
     @Test
@@ -60,6 +63,6 @@ class DataErrorSkipPolicyTest {
     }
 
     private static UncategorizedSQLException oracle(int code) {
-        return new UncategorizedSQLException("insert", null, new SQLException("ORA-" + code, "72000", code));
+        return new UncategorizedSQLException("insert", null, new SQLException(String.format("ORA-%05d: error", code), "72000", code));
     }
 }

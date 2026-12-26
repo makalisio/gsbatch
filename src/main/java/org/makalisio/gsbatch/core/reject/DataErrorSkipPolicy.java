@@ -23,6 +23,7 @@ import org.springframework.batch.infrastructure.item.validator.ValidationExcepti
 import org.springframework.dao.DataIntegrityViolationException;
 
 import java.sql.SQLException;
+import java.util.Set;
 
 /**
  * Skips records with invalid data, up to a limit. Any other error (HTTP call, database
@@ -33,10 +34,11 @@ import java.sql.SQLException;
  */
 public class DataErrorSkipPolicy implements SkipPolicy {
 
-    // Oracle reports "value too large for column" with the catch-all SQLState 72000,
-    // which Spring does not translate to a DataIntegrityViolationException
-    private static final String ORACLE_SQL_STATE = "72000";
-    private static final int ORACLE_VALUE_TOO_LARGE = 12899;
+    // Data errors that Spring does not translate to a DataIntegrityViolationException, since
+    // Oracle reports them with a generic SQLState: text too long for its column (12899), and
+    // text that is not a number (1722) or a date (1830 to 1861)
+    private static final Set<Integer> ORACLE_DATA_ERRORS =
+            Set.of(12899, 1722, 1830, 1839, 1840, 1841, 1843, 1847, 1858, 1861);
 
     private final int skipLimit;
 
@@ -64,16 +66,18 @@ public class DataErrorSkipPolicy implements SkipPolicy {
                     || t instanceof FlatFileParseException
                     || t instanceof ValidationException
                     || t instanceof DataIntegrityViolationException
-                    || isOracleValueTooLarge(t)) {
+                    || isOracleDataError(t)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean isOracleValueTooLarge(Throwable t) {
+    private static boolean isOracleDataError(Throwable t) {
+        // The message is checked too: other databases use the same codes for other errors
         return t instanceof SQLException sql
-                && sql.getErrorCode() == ORACLE_VALUE_TOO_LARGE
-                && ORACLE_SQL_STATE.equals(sql.getSQLState());
+                && ORACLE_DATA_ERRORS.contains(sql.getErrorCode())
+                && sql.getMessage() != null
+                && sql.getMessage().contains(String.format("ORA-%05d", sql.getErrorCode()));
     }
 }

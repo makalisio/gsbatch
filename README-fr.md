@@ -439,7 +439,7 @@ WHERE  status = :status          -- jobParameter 'status'
 ORDER  BY order_id
 ```
 
-**Colonnes déclarées** : si `columns` est renseigné, chaque colonne doit être renvoyée par la requête, sinon la lecture échoue. Les valeurs gardent leur type JDBC ; `required` et `defaultValue` s'appliquent aux valeurs `NULL` ou vides.
+**Colonnes déclarées** : si `columns` est renseigné, chaque colonne doit être renvoyée par la requête, sinon la lecture échoue. Les valeurs gardent leur type JDBC standard (`BigDecimal`, `Timestamp`... et `String` pour un `CLOB`) ; `required` et `defaultValue` s'appliquent aux valeurs `NULL` ou vides.
 
 ---
 
@@ -827,7 +827,7 @@ Le workflow `ci` les lance sur chaque pull request. Le nombre de tests et la cou
 | `model/*`, `config/*` | Validation de la configuration, conversions |
 | `SourceConfigSchemaTest` | Schéma JSON, et tous les exemples YAML de cette documentation |
 
-Non couvert : aucune base Oracle réelle. Tester les fichiers SQL et `gsbatch-reject-oracle.sql` sur un environnement Oracle.
+`OracleCompatibilityTest` tourne en CI sur de vraies bases Oracle 21c et 23ai (types, codes d'erreur, `MERGE`, table des rejets). Il est ignoré sans la variable `GSBATCH_ORACLE_URL`. Oracle 19c n'est pas testé par la CI.
 
 ---
 
