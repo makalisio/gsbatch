@@ -154,7 +154,7 @@ public class SqlGenericItemReaderBuilder {
         if (hasExplicitColumns) {
             log.debug("Source '{}' - explicit mapping ({} columns)",
                     config.getName(), config.getColumns().size());
-            return new ExplicitColumnRowMapper(config.getColumns());
+            return new ExplicitColumnRowMapper(config.getName(), config.getColumns());
         }
         log.debug("Source '{}' - automatic mapping (JDBC metadata)", config.getName());
         return new AutoColumnRowMapper();
@@ -163,11 +163,19 @@ public class SqlGenericItemReaderBuilder {
     /**
      * Explicit mapping: reads only the columns declared in the YAML.
      * Advantage: independent of undeclared schema changes.
+     *
+     * <p>A declared column that is absent from the query result fails the read, even if it
+     * has a {@code defaultValue}: it is a mismatch between the YAML and the SQL file, not a
+     * missing value. {@code defaultValue} / {@code required} apply to NULL or blank values.
+     * Values keep their JDBC type; only a default value is converted to the column type.</p>
      */
     private static class ExplicitColumnRowMapper implements RowMapper<GenericRecord> {
+        private final String sourceName;
         private final List<ColumnConfig> columns;
+        private final ColumnValueConverter converter = new ColumnValueConverter();
 
-        ExplicitColumnRowMapper(List<ColumnConfig> columns) {
+        ExplicitColumnRowMapper(String sourceName, List<ColumnConfig> columns) {
+            this.sourceName = sourceName;
             this.columns = columns;
         }
 
@@ -176,14 +184,29 @@ public class SqlGenericItemReaderBuilder {
             GenericRecord record = new GenericRecord();
             for (ColumnConfig col : columns) {
                 String name = col.getName();
+                Object value;
                 try {
-                    record.put(name, rs.getObject(name));
+                    value = rs.getObject(name);
                 } catch (SQLException e) {
-                    // Column absent from ResultSet → null instead of crash
-                    record.put(name, null);
+                    throw new IllegalStateException(String.format(
+                            "Source '%s' - cannot read column '%s' (is it returned by the SQL query?): %s",
+                            sourceName, name, e.getMessage()), e);
                 }
+                record.put(name, applyRules(value, col));
             }
             return record;
+        }
+
+        private Object applyRules(Object value, ColumnConfig col) {
+            Object effective;
+            try {
+                effective = converter.applyMissingValueRules(value, col);
+            } catch (IllegalStateException e) {
+                throw new IllegalStateException("Source '" + sourceName + "' - " + e.getMessage(), e);
+            }
+            boolean defaultUsed = effective != value;
+            boolean typed = col.getType() != null && !col.getType().isBlank();
+            return defaultUsed && typed ? converter.convert(effective, col) : effective;
         }
     }
 

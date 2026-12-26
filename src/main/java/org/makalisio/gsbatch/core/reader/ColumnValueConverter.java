@@ -30,9 +30,10 @@ import java.util.Map;
 
 /**
  * Converts a raw extracted value (from JsonPath for REST, from XPath text for
- * SOAP) into the type declared by {@link ColumnConfig#getType()}.
+ * SOAP, from the line tokenizer for CSV) into the type declared by {@link ColumnConfig#getType()}.
  *
- * <p>Shared by {@link RestGenericItemReader} and {@link SoapGenericItemReader}
+ * <p>Shared by {@link RestGenericItemReader}, {@link SoapGenericItemReader} and
+ * {@link CsvGenericItemReaderBuilder} (and by the SQL reader, for default values)
  * so that STRING/INTEGER/LONG/DECIMAL/DOUBLE/BOOLEAN/DATE/DATETIME conversion
  * (and the {@link DateTimeFormatter} cache backing DATE/DATETIME) is
  * implemented and tested in one place instead of two near-identical
@@ -60,10 +61,22 @@ public class ColumnValueConverter {
      * @param value  the raw extracted value, or {@code null}
      * @param column the column configuration (its {@code type} is assumed non-blank,
      *               enforced by {@code SourceConfig.validate()} for REST/SOAP sources)
-     * @return the converted value, or the original {@code value} unchanged if
-     *         conversion fails (logged as a warning) or the type is unrecognized
+     * @return the converted value, or the original {@code value} unchanged if the
+     *         type is unrecognized
+     * @throws IllegalStateException if the value cannot be converted to the column type
      */
     public Object convert(Object value, ColumnConfig column) {
+        return convert(value, column, false);
+    }
+
+    /**
+     * Same as {@link #convert(Object, ColumnConfig)}, for text that may use a decimal comma.
+     *
+     * @param decimalComma {@code true} if DECIMAL and DOUBLE text uses a comma as decimal
+     *                     separator. A dot is then rejected, never guessed: "1.234" may be
+     *                     a thousands separator
+     */
+    Object convert(Object value, ColumnConfig column, boolean decimalComma) {
         if (value == null) {
             return null;
         }
@@ -74,8 +87,8 @@ public class ColumnValueConverter {
             return switch (type) {
                 case "STRING" -> convertToString(value, column);
                 case "INTEGER", "LONG" -> convertToLong(value);
-                case "DECIMAL" -> convertToBigDecimal(value);
-                case "DOUBLE" -> convertToDouble(value);
+                case "DECIMAL" -> convertToBigDecimal(decimalComma ? withDecimalDot(value) : value);
+                case "DOUBLE" -> convertToDouble(decimalComma ? withDecimalDot(value) : value);
                 case "BOOLEAN" -> convertToBoolean(value);
                 case "DATE" -> convertToDate(value, column.getFormat());
                 case "DATETIME" -> convertToDateTime(value, column.getFormat());
@@ -157,6 +170,14 @@ public class ColumnValueConverter {
         return new BigDecimal(trimmed(value));
     }
 
+    private static String withDecimalDot(Object value) {
+        String text = value.toString();
+        if (text.indexOf('.') >= 0) {
+            throw new IllegalArgumentException("unexpected '.', the decimal separator is ','");
+        }
+        return text.replace(',', '.');
+    }
+
     private Double convertToDouble(Object value) {
         if (value instanceof Number number) {
             return number.doubleValue();
@@ -168,7 +189,15 @@ public class ColumnValueConverter {
         if (value instanceof Boolean bool) {
             return bool;
         }
-        return Boolean.parseBoolean(trimmed(value));
+        // Not Boolean.parseBoolean: it turns anything but "true" ("Y", "1", "oui") into false
+        String text = trimmed(value);
+        if ("true".equalsIgnoreCase(text)) {
+            return true;
+        }
+        if ("false".equalsIgnoreCase(text)) {
+            return false;
+        }
+        throw new IllegalArgumentException("expected 'true' or 'false'");
     }
 
     private LocalDate convertToDate(Object value, String format) {

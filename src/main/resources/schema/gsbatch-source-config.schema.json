@@ -44,6 +44,12 @@
       "default": true,
       "description": "Whether to skip the first (header) line of the CSV file."
     },
+    "decimalSeparator": {
+      "type": "string",
+      "enum": [".", ","],
+      "default": ".",
+      "description": "Decimal separator of DECIMAL and DOUBLE columns in the CSV file (type=CSV only). With ',', a number containing a dot is rejected. Thousands separators are not supported. A defaultValue always uses a dot."
+    },
     "columns": {
       "type": "array",
       "description": "Column definitions. Required and non-empty when type=CSV. Optional for SQL (explicit column mapping instead of JDBC metadata auto-mapping) and for REST/SOAP (drives JSON/XPath extraction and type conversion).",
@@ -148,7 +154,7 @@
         "type": {
           "type": "string",
           "enum": ["STRING", "INTEGER", "LONG", "DECIMAL", "DOUBLE", "BOOLEAN", "DATE", "DATETIME"],
-          "description": "Value type used for conversion. Required for REST/SOAP sources (a missing type fails fast at config load). Not used by CSV or SQL readers, which convert independently. DECIMAL is exact (BigDecimal): use it for amounts and prices. DOUBLE is a floating-point approximation."
+          "description": "Value type used for conversion. Required for REST/SOAP sources (a missing type fails fast at config load). CSV values are converted too when a type is set, otherwise they stay strings. SQL values keep their JDBC type (only a defaultValue is converted). DECIMAL is exact (BigDecimal): use it for amounts and prices. DOUBLE is a floating-point approximation."
         },
         "format": {
           "type": "string",
@@ -165,11 +171,11 @@
         "required": {
           "type": "boolean",
           "default": false,
-          "description": "Whether this column must be non-null. Declarative only; not currently enforced by the readers."
+          "description": "Fails the read if the value is missing or blank and no defaultValue is set."
         },
         "defaultValue": {
           "type": "string",
-          "description": "Default value used when the column is missing or empty. Declarative only; not currently applied by the readers."
+          "description": "Used when the value is missing or blank, then converted to the column type. For SQL, a column absent from the query result is an error even with a default value."
         }
       }
     },

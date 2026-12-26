@@ -88,6 +88,26 @@ class SourceConfigTest {
                 .withMessageContaining("Source type is required");
     }
 
+    // ── validate() — decimalSeparator ────────────────────────────────────────
+
+    @Test
+    void validate_decimalSeparator_acceptsOnlyDotOrCommaOnCsv() {
+        SourceConfig csv = csvConfig();
+        csv.setDecimalSeparator(",");
+        assertThatCode(csv::validate).doesNotThrowAnyException();
+
+        csv.setDecimalSeparator(";");
+        assertThatThrownBy(csv::validate)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("decimalSeparator");
+
+        SourceConfig sql = sqlConfig();
+        sql.setDecimalSeparator(",");
+        assertThatThrownBy(sql::validate)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("only supported for CSV");
+    }
+
     // ── validate() — type CSV ────────────────────────────────────────────────
 
     @Test

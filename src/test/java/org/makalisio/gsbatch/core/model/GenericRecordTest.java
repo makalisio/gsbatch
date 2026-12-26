@@ -134,10 +134,13 @@ class GenericRecordTest {
     }
 
     @Test
-    void getInteger_fromInvalidString_returnsNull() {
+    void getInteger_fromInvalidString_fails() {
         GenericRecord record = new GenericRecord();
         record.put("count", "not-a-number");
-        assertThat(record.getInteger("count")).isNull();
+        assertThatThrownBy(() -> record.getInteger("count"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("count")
+                .hasMessageContaining("not-a-number");
     }
 
     @Test
@@ -150,6 +153,31 @@ class GenericRecordTest {
         GenericRecord record = new GenericRecord();
         record.put("v", 7);
         assertThat(record.getInt("v")).isEqualTo(record.getInteger("v"));
+    }
+
+    @Test
+    void getInteger_fromDecimalWithoutFraction_isExact() {
+        GenericRecord record = new GenericRecord();
+        record.put("count", new BigDecimal("3.00"));
+        assertThat(record.getInteger("count")).isEqualTo(3);
+    }
+
+    @Test
+    void getInteger_wouldLoseInformation_fails() {
+        GenericRecord record = new GenericRecord();
+        record.put("fraction", "1000.50");
+        record.put("tooBig", 3_000_000_000L);
+        assertThatThrownBy(() -> record.getInteger("fraction")).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> record.getInteger("tooBig")).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void numericGetters_blankValue_returnNull() {
+        GenericRecord record = new GenericRecord();
+        record.put("v", "  ");
+        assertThat(record.getInteger("v")).isNull();
+        assertThat(record.getLong("v")).isNull();
+        assertThat(record.getDouble("v")).isNull();
     }
 
     // ── getLong() ────────────────────────────────────────────────────────────
@@ -169,10 +197,13 @@ class GenericRecordTest {
     }
 
     @Test
-    void getLong_fromInvalidString_returnsNull() {
+    void getLong_fromInvalidString_fails() {
         GenericRecord record = new GenericRecord();
         record.put("id", "bad-value");
-        assertThat(record.getLong("id")).isNull();
+        assertThatThrownBy(() -> record.getLong("id"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("id")
+                .hasMessageContaining("bad-value");
     }
 
     @Test
@@ -197,10 +228,13 @@ class GenericRecordTest {
     }
 
     @Test
-    void getDouble_fromInvalidString_returnsNull() {
+    void getDouble_fromInvalidString_fails() {
         GenericRecord record = new GenericRecord();
         record.put("price", "xyz");
-        assertThat(record.getDouble("price")).isNull();
+        assertThatThrownBy(() -> record.getDouble("price"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("price")
+                .hasMessageContaining("xyz");
     }
 
     @Test

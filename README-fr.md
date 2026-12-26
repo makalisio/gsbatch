@@ -7,6 +7,12 @@ Stack : Java 21 · Spring Boot 4.2.x · Spring Batch 6
 
 > **`DECIMAL` devient exact (`BigDecimal`).** Changement cassant : une colonne `DECIMAL` d'une source REST ou SOAP contient désormais un `BigDecimal`, et non plus un `Double`. Remplacer les casts `(Double) record.get("...")` par `record.getBigDecimal("...")`. `getDouble()` fonctionne toujours, mais reste approximatif. Le type `DOUBLE` est inchangé. Les réponses REST sont aussi lues plus strictement : un JSON non conforme (virgule finale, clé sans guillemets) fait échouer la lecture.
 
+> **Les valeurs invalides ne deviennent plus `null`.** Changement cassant :
+> - **`GenericRecord`** : `getInteger()`, `getLong()` et `getDouble()` lèvent une exception si la valeur est présente mais invalide (ex. `1000.50` lu par `getInteger()`). `null` signifie : valeur absente ou vide.
+> - **CSV** : les valeurs sont converties selon le `type` déclaré. Pour des nombres à virgule (`1234,56`), ajouter `decimalSeparator: ","`. Déclarer `STRING` pour garder le texte brut.
+> - **SQL** : une colonne déclarée mais absente de la requête fait échouer la lecture ; `required` et `defaultValue` sont appliqués.
+> - **`BOOLEAN`** (REST, SOAP, CSV) : seuls `true` et `false` sont acceptés. Avant, toute autre valeur (`Y`, `1`) devenait `false`.
+
 
 > Documentation disponible en : **Français** · [English](README-en.md)
 
@@ -184,7 +190,7 @@ Racine du fichier YAML. Champs communs à tous les types :
 |-------|-------------|
 | `name` | Nom de la colonne |
 | `type` | `STRING`, `INTEGER`, `LONG`, `DECIMAL` (exact, `BigDecimal`), `DOUBLE`, `DATE`, `DATETIME`, `BOOLEAN` |
-| `format` | Format pour dates / nombres |
+| `format` | Format pour `DATE` et `DATETIME` (ignoré pour les autres types) |
 | `required` | Fait échouer la lecture si la valeur est absente ou vide (sauf si `defaultValue` est défini) |
 | `defaultValue` | Utilisée si la valeur est absente ou vide, puis convertie au `type` de la colonne |
 | `jsonPath` | Extraction JsonPath (REST) |
@@ -289,7 +295,6 @@ columns:
     required: true
   - name: amount
     type: DECIMAL
-    format: "#0.00"
   - name: trade_date
     type: DATE
     format: "yyyy-MM-dd"
@@ -367,7 +372,6 @@ columns:
     type: INTEGER
   - name: price
     type: DECIMAL
-    format: "#0.00"
   - name: trade_date
     type: DATE
     format: "yyyy-MM-dd"
@@ -377,6 +381,8 @@ columns:
 
 - `FlatFileItemReader` implémente `ItemStream` — ne pas appeler `afterPropertiesSet()` manuellement
 - Spring Batch gère le lifecycle (`open` / `read` / `update` / `close`)
+
+**Conversion** : chaque valeur est convertie selon le `type` de la colonne, et une valeur invalide fait échouer la lecture. Une valeur vide et facultative donne `null` (ou une chaîne vide en `STRING`). Sans `type`, la valeur reste du texte. Les nombres utilisent le point décimal, ou la virgule avec `decimalSeparator: ","` au niveau de la source : un nombre contenant un point est alors rejeté. Les séparateurs de milliers ne sont pas gérés, et `defaultValue` s'écrit toujours avec un point.
 
 ---
 
@@ -396,6 +402,8 @@ columns:
   - name: amount
     type: DECIMAL
 ```
+
+**Colonnes déclarées** : si `columns` est renseigné, chaque colonne doit être renvoyée par la requête, sinon la lecture échoue. Les valeurs gardent leur type JDBC ; `required` et `defaultValue` s'appliquent aux valeurs `NULL` ou vides.
 
 ---
 
