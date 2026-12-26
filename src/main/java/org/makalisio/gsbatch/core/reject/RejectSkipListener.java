@@ -23,6 +23,10 @@ import org.springframework.batch.core.scope.context.StepSynchronizationManager;
 import org.springframework.batch.core.step.StepExecution;
 import org.springframework.batch.infrastructure.item.file.FlatFileParseException;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
+
 /**
  * Turns Spring Batch skips into {@link RejectedRecord}s for the {@link RejectHandler}.
  *
@@ -33,6 +37,12 @@ public class RejectSkipListener implements SkipListener<GenericRecord, GenericRe
 
     private final String sourceName;
     private final RejectHandler handler;
+
+    // When a write fails, Spring Batch replays the chunk item by item, in several transactions,
+    // and notifies its read errors again after each one: remember those already handled.
+    // Compared by identity, and bounded by skipLimit since one listener serves one step.
+    private final Set<Throwable> handledReadErrors =
+            Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
 
     /**
      * @param sourceName source name
@@ -45,7 +55,10 @@ public class RejectSkipListener implements SkipListener<GenericRecord, GenericRe
 
     @Override
     public void onSkipInRead(Throwable error) {
-        reject(RejectedRecord.Phase.READ, null, error);
+        if (!handledReadErrors.contains(error)) {
+            reject(RejectedRecord.Phase.READ, null, error);
+            handledReadErrors.add(error);
+        }
     }
 
     @Override
