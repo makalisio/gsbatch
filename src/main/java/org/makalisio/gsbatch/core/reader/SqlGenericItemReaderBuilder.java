@@ -16,6 +16,7 @@
 package org.makalisio.gsbatch.core.reader;
 
 import lombok.extern.slf4j.Slf4j;
+import org.makalisio.gsbatch.core.exception.InvalidRecordException;
 import org.makalisio.gsbatch.core.model.ColumnConfig;
 import org.makalisio.gsbatch.core.model.GenericRecord;
 import org.makalisio.gsbatch.core.model.SourceConfig;
@@ -192,21 +193,22 @@ public class SqlGenericItemReaderBuilder {
                             "Source '%s' - cannot read column '%s' (is it returned by the SQL query?): %s",
                             sourceName, name, e.getMessage()), e);
                 }
-                record.put(name, applyRules(value, col));
+                record.put(name, applyRules(value, col, rowNum));
             }
+            record.setSourcePosition((long) rowNum);
             return record;
         }
 
-        private Object applyRules(Object value, ColumnConfig col) {
-            Object effective;
+        private Object applyRules(Object value, ColumnConfig col, int rowNum) {
             try {
-                effective = converter.applyMissingValueRules(value, col);
-            } catch (IllegalStateException e) {
-                throw new IllegalStateException("Source '" + sourceName + "' - " + e.getMessage(), e);
+                Object effective = converter.applyMissingValueRules(value, col);
+                boolean defaultUsed = effective != value;
+                boolean typed = col.getType() != null && !col.getType().isBlank();
+                return defaultUsed && typed ? converter.convert(effective, col) : effective;
+            } catch (InvalidRecordException e) {
+                throw new InvalidRecordException(
+                        "Source '" + sourceName + "' - " + e.getMessage(), e, (long) rowNum);
             }
-            boolean defaultUsed = effective != value;
-            boolean typed = col.getType() != null && !col.getType().isBlank();
-            return defaultUsed && typed ? converter.convert(effective, col) : effective;
         }
     }
 
@@ -225,6 +227,7 @@ public class SqlGenericItemReaderBuilder {
                 String name = (label != null && !label.isBlank()) ? label : meta.getColumnName(i);
                 record.put(name, rs.getObject(i));
             }
+            record.setSourcePosition((long) rowNum);
             return record;
         }
     }

@@ -13,6 +13,8 @@ Stack : Java 21 · Spring Boot 4.2.x · Spring Batch 6
 > - **SQL** : une colonne déclarée mais absente de la requête fait échouer la lecture ; `required` et `defaultValue` sont appliqués.
 > - **`BOOLEAN`** (REST, SOAP, CSV) : seuls `true` et `false` sont acceptés. Avant, toute autre valeur (`Y`, `1`) devenait `false`.
 
+> **`onError: SKIP` n'ignore plus que les erreurs de données.** Changement cassant : une panne technique, ou une exception quelconque d'un processor ou d'un writer, fait échouer le job. Pour rejeter un enregistrement, lever `InvalidRecordException`. Voir [Avec writer SQL](#avec-writer-sql).
+
 
 > Documentation disponible en : **Français** · [English](README-en.md)
 
@@ -347,6 +349,25 @@ writer:
   onError: SKIP
   skipLimit: 10
 ```
+
+#### Lignes rejetées (`onError: SKIP`)
+
+Seules les **erreurs de données** sont ignorées, à la lecture, au traitement et à l'écriture : valeur non convertible, champ obligatoire absent, ligne CSV illisible, contrainte ou taille de colonne non respectée. Une panne HTTP, une base indisponible, une erreur de SQL ou de YAML font échouer le job. Au-delà de `skipLimit` rejets, le job échoue.
+
+Un processor ou un writer Java rejette un enregistrement en levant `InvalidRecordException` (ou une sous-classe).
+
+Chaque rejet est transmis au bean `RejectHandler`, avec la source, l'exécution, la phase, la position (numéro de ligne pour un CSV) et l'erreur. Sans bean, il est écrit dans les logs. Pour l'enregistrer dans une table :
+
+```java
+@Bean
+RejectHandler rejectHandler(DataSource dataSource) {
+    return new JdbcRejectHandler(dataSource);   // table GSBATCH_REJECT
+}
+```
+
+- Créer d'abord la table avec `schema/gsbatch-reject-oracle.sql` ou `schema/gsbatch-reject.sql` (SQL standard), fournis dans le JAR.
+- Utiliser la base du gestionnaire de transactions du step : les rejets sont alors validés avec leur chunk. Si le job échoue, les rejets du dernier chunk, annulé, ne sont pas enregistrés.
+- Le contenu de l'enregistrement n'est ni stocké ni loggé, mais le message d'erreur peut citer la valeur invalide : limiter l'accès à la table.
 
 ---
 

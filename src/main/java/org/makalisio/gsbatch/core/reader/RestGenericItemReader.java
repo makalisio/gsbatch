@@ -25,6 +25,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.makalisio.gsbatch.core.metrics.GsbatchMetrics;
+import org.makalisio.gsbatch.core.exception.InvalidRecordException;
 import org.makalisio.gsbatch.core.model.ColumnConfig;
 import org.makalisio.gsbatch.core.model.GenericRecord;
 import org.makalisio.gsbatch.core.model.RestConfig;
@@ -81,8 +82,9 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
     // Items already committed by a previous execution, to be skipped on restart
     private int itemsToSkip = 0;
 
-    // Buffer for items from current page
-    private Queue<GenericRecord> buffer = new LinkedList<>();
+    // Raw JSON items of the current page, converted one by one in read() so that an invalid
+    // item is rejected alone, without failing nor re-fetching its page
+    private Queue<Object> buffer = new LinkedList<>();
 
     // Resolved values (computed once in open())
     private String resolvedUrl;
@@ -179,12 +181,22 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
     public GenericRecord read() throws Exception {
         skipCommittedItems();
 
-        GenericRecord record = pollNext();
-        if (record != null) {
-            itemsRead++;
-            metrics.itemsRead(1);
+        if (!hasNext()) {
+            return null;
         }
-
+        Object item = buffer.poll();
+        // Counted before the conversion: a rejected item is consumed too, so a restart
+        // must skip it like the others
+        itemsRead++;
+        GenericRecord record;
+        try {
+            record = convertJsonToRecord(item);
+        } catch (InvalidRecordException e) {
+            metrics.error("invalid_record");
+            throw new InvalidRecordException(e.getMessage(), e, (long) itemsRead);
+        }
+        record.setSourcePosition((long) itemsRead);
+        metrics.itemsRead(1);
         return record;
     }
 
@@ -194,27 +206,28 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
     }
 
     /**
-     * Next buffered item, fetching pages while the buffer is empty and more may exist.
+     * Whether an item is buffered, fetching pages while the buffer is empty and more may exist.
      * A page can legitimately come back empty (e.g. a filtered CURSOR page) while still
      * carrying a valid next cursor, so a single fetch attempt is not enough to decide
      * there is no more data.
      */
-    private GenericRecord pollNext() throws Exception {
+    private boolean hasNext() throws Exception {
         while (buffer.isEmpty() && !paginationHandler.isDone()) {
             fetchNextPage();
         }
-        return buffer.poll();
+        return !buffer.isEmpty();
     }
 
     private void skipCommittedItems() throws Exception {
         while (itemsToSkip > 0) {
-            if (pollNext() == null) {
+            if (!hasNext()) {
                 log.warn("Source '{}' - API returned fewer items than the {} already committed " +
                         "by the previous execution; {} item(s) could not be skipped",
                         sourceConfig.getName(), itemsRead + itemsToSkip, itemsToSkip);
                 itemsToSkip = 0;
                 return;
             }
+            buffer.poll();
             itemsRead++;
             itemsToSkip--;
         }
@@ -286,22 +299,14 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
         }
 
         // Extract items array from JSON
-        List<Map<String, Object>> jsonItems = extractItems(jsonResponse);
+        List<?> jsonItems = extractItems(jsonResponse);
         log.debug("Extracted {} items from JSON", jsonItems.size());
 
-        // Convert JSON items to GenericRecords
-        List<GenericRecord> records = new ArrayList<>();
-        for (Map<String, Object> jsonItem : jsonItems) {
-            GenericRecord record = convertJsonToRecord(jsonItem);
-            records.add(record);
-        }
-
-        buffer.addAll(records);
-        paginationHandler.onPageFetched(records, jsonResponse);
+        buffer.addAll(jsonItems);
+        paginationHandler.onPageFetched(jsonItems, jsonResponse);
     }
 
-    @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> extractItems(String jsonResponse) {
+    private List<?> extractItems(String jsonResponse) {
         try {
             Object extracted = JsonPath.using(jsonPathConfig)
                     .parse(jsonResponse)
@@ -313,10 +318,10 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
             }
 
             if (extracted instanceof List) {
-                return (List<Map<String, Object>>) extracted;
+                return (List<?>) extracted;
             } else if (extracted instanceof Map) {
                 // Single item wrapped in object - wrap it in a list
-                return List.of((Map<String, Object>) extracted);
+                return List.of(extracted);
             } else {
                 log.warn("Unexpected type from JsonPath: {}", extracted.getClass());
                 return Collections.emptyList();
@@ -337,7 +342,10 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
     //  JSON to GenericRecord conversion
     // ─────────────────────────────────────────────────────────────────────────
 
-    private GenericRecord convertJsonToRecord(Map<String, Object> jsonItem) {
+    private GenericRecord convertJsonToRecord(Object item) {
+        if (!(item instanceof Map<?, ?> jsonItem)) {
+            throw new InvalidRecordException("Item is not a JSON object");
+        }
         Map<String, Object> recordData = new HashMap<>();
 
         for (ColumnConfig column : sourceConfig.getColumns()) {

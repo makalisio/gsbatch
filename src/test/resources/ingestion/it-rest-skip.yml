@@ -1,0 +1,21 @@
+# Source d'intégration : items REST invalides ignorés et tracés (onError=SKIP).
+name: it-rest-skip
+type: REST
+chunkSize: 10
+
+rest:
+  url: "http://:api_host/orders"
+  dataPath: $.data
+
+columns:
+  - name: order_id
+    type: STRING
+  - name: amount
+    type: DECIMAL
+
+writer:
+  type: SQL
+  sqlDirectory: classpath:sql-it
+  sqlFile: insert_it_orders.sql
+  onError: SKIP
+  skipLimit: 2

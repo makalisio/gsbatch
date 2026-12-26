@@ -75,6 +75,12 @@ silently never fire.)
 - Looks for `{sourceName}Processor` bean → uses it if found
 - Otherwise → identity/pass-through (processor is always optional)
 
+### Rejects (`writer.onError=SKIP`)
+
+- `DataErrorSkipPolicy` skips data errors only (`InvalidRecordException`, CSV parsing, validation, integrity violations); anything else fails the job
+- `RejectSkipListener` passes each reject to the `RejectHandler` bean: `JdbcRejectHandler` (opt-in, table in `schema/gsbatch-reject*.sql`), `LoggingRejectHandler` by default
+- Never store or log the record content in a provided handler
+
 ### Pre/Post Processing (GenericTasklet)
 
 - `type=SQL` → loads SQL from file, binds `jobParameters`, executes

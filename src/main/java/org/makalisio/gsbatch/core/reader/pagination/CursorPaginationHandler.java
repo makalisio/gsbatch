@@ -18,7 +18,6 @@ package org.makalisio.gsbatch.core.reader.pagination;
 import com.jayway.jsonpath.Configuration;
 import com.jayway.jsonpath.JsonPath;
 import lombok.extern.slf4j.Slf4j;
-import org.makalisio.gsbatch.core.model.GenericRecord;
 import org.makalisio.gsbatch.core.model.RestConfig;
 
 import java.util.HashSet;
@@ -71,7 +70,7 @@ public class CursorPaginationHandler implements PaginationHandler {
     }
 
     @Override
-    public void onPageFetched(List<GenericRecord> items, String jsonResponse) {
+    public void onPageFetched(List<?> items, String jsonResponse) {
         currentCursor = extractCursor(jsonResponse);
 
         if (currentCursor != null && !seenCursors.add(currentCursor)) {

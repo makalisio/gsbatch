@@ -98,7 +98,8 @@ public class WriterConfig {
      *
      * <ul>
      *   <li>{@code FAIL} (default) - the job fails immediately on the first error</li>
-     *   <li>{@code SKIP} - the row is skipped, the error is logged, the job continues</li>
+     *   <li>{@code SKIP} - a row with invalid data is skipped and traced (see
+     *       {@code RejectHandler}), the job continues; a technical error still fails the job</li>
      * </ul>
      */
     private String onError = "FAIL";
