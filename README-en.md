@@ -425,7 +425,7 @@ WHERE  status = :status          -- jobParameter 'status'
 ORDER  BY order_id
 ```
 
-**Declared columns**: when `columns` is set, the query must return every declared column, otherwise the read fails. Values keep their JDBC type; `required` and `defaultValue` apply to `NULL` or blank values.
+**Declared columns**: when `columns` is set, the query must return every declared column, otherwise the read fails. Values keep their standard JDBC type (`BigDecimal`, `Timestamp`... and `String` for a `CLOB`); `required` and `defaultValue` apply to `NULL` or blank values.
 
 ---
 
@@ -813,7 +813,7 @@ The `ci` workflow runs them on every pull request. The number of tests and the c
 | `model/*`, `config/*` | Configuration validation, conversions |
 | `SourceConfigSchemaTest` | JSON schema, and every YAML example of this documentation |
 
-Not covered: no real Oracle database. Test the SQL files and `gsbatch-reject-oracle.sql` on an Oracle environment.
+`OracleCompatibilityTest` runs in the CI on real Oracle 21c and 23ai databases (types, error codes, `MERGE`, reject table). It is skipped without the `GSBATCH_ORACLE_URL` variable. Oracle 19c is not tested by the CI.
 
 ---
 

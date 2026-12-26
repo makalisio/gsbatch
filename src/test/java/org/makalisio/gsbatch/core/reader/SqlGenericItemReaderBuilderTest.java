@@ -52,8 +52,8 @@ class SqlGenericItemReaderBuilderTest {
         database = new EmbeddedDatabaseBuilder()
                 .setType(EmbeddedDatabaseType.H2).generateUniqueName(true).build();
         JdbcTemplate jdbc = new JdbcTemplate(database);
-        jdbc.execute("CREATE TABLE TRADES (id INT, amount DECIMAL(20,2), currency VARCHAR(3))");
-        jdbc.update("INSERT INTO TRADES VALUES (1, 10.50, 'USD'), (2, NULL, NULL)");
+        jdbc.execute("CREATE TABLE TRADES (id INT, amount DECIMAL(20,2), currency VARCHAR(3), note CLOB)");
+        jdbc.update("INSERT INTO TRADES VALUES (1, 10.50, 'USD', 'long text'), (2, NULL, NULL, NULL)");
     }
 
     @AfterEach
@@ -74,7 +74,7 @@ class SqlGenericItemReaderBuilderTest {
     }
 
     private JdbcCursorItemReader<GenericRecord> reader(ColumnConfig... columns) throws Exception {
-        Files.writeString(tempDir.resolve("trades.sql"), "SELECT id, amount, currency FROM TRADES ORDER BY id");
+        Files.writeString(tempDir.resolve("trades.sql"), "SELECT id, amount, currency, note FROM TRADES ORDER BY id");
 
         SourceConfig config = new SourceConfig();
         config.setName("trades");
@@ -98,6 +98,15 @@ class SqlGenericItemReaderBuilderTest {
         assertThat(first.get("amount")).isEqualTo(new BigDecimal("10.50"));
         assertThat(reader.read().get("amount")).isNull();
         assertThat(reader.read()).isNull();
+    }
+
+    @Test
+    void read_clob_isAStringNotALocator() throws Exception {
+        reader(column("note", null, null, false));
+
+        GenericRecord first = reader.read();
+        reader.read();
+        assertThat(first.get("note")).isEqualTo("long text");
     }
 
     @Test

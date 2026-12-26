@@ -40,3 +40,52 @@ jobs:
           name: surefire-reports
           path: target/surefire-reports/
           if-no-files-found: ignore
+
+  # OracleCompatibilityTest sur de vraies bases, créées pour le job puis jetées.
+  oracle:
+    name: oracle (${{ matrix.version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # La plus proche de la 19c parmi les éditions gratuites
+          - version: 21c
+            image: gvenzl/oracle-xe:21-slim-faststart
+            service: XEPDB1
+          - version: 23ai
+            image: gvenzl/oracle-free:23-slim-faststart
+            service: FREEPDB1
+    services:
+      oracle:
+        image: ${{ matrix.image }}
+        env:
+          # Base jetable, accessible seulement depuis ce job : pas un secret
+          ORACLE_PASSWORD: gsbatch
+          APP_USER: gsbatch
+          APP_USER_PASSWORD: gsbatch
+        ports:
+          - 1521:1521
+        options: >-
+          --health-cmd healthcheck.sh
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Test on Oracle
+        run: mvn -B test -Dtest=OracleCompatibilityTest
+        env:
+          GSBATCH_ORACLE_URL: jdbc:oracle:thin:@//localhost:1521/${{ matrix.service }}
+          GSBATCH_ORACLE_USER: gsbatch
+          GSBATCH_ORACLE_PASSWORD: gsbatch
