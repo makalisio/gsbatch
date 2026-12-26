@@ -60,7 +60,7 @@ JobParameters (sourceName, jobParameters)
 
 ### Writer Resolution (GenericItemWriterFactory)
 
-1. `writer.type=SQL` in YAML → `SqlGenericItemWriter` (loads SQL file, binds from jobParameters + GenericRecord fields)
+1. `writer.type=SQL` in YAML → `SqlGenericItemWriter` (loads SQL file, binds the GenericRecord fields only)
 2. `writer.type=JAVA` in YAML → looks up `writer.beanName` Spring bean
 3. No writer config → looks up `{sourceName}Writer` bean (convention, **required**)
 
@@ -90,7 +90,7 @@ silently never fire.)
 ### Pre/Post Processing (GenericTasklet)
 
 - `type=SQL` → loads SQL from file, binds `jobParameters`, executes
-- `type=JAVA` → looks up `{sourceName}PreprocessingTasklet` / `{sourceName}PostprocessingTasklet` bean
+- `type=JAVA` → looks up the `beanName` bean (required)
 - `enabled=false` or absent → no-op
 
 ### Key Models
@@ -109,8 +109,8 @@ silently never fire.)
 ### Variable Resolution Pattern
 
 Both REST and SOAP readers support two substitution mechanisms in URLs, SQL, and request templates:
-- **Bind variables** `:paramName` — resolved from `jobParameters`
-- **Environment variables** `${VAR_NAME}` — resolved from system environment
+- **Bind variables** `:paramName` — resolved from `jobParameters` (SOAP template: from `soap.requestParams`; SQL writer: from the record)
+- **Environment variables** `${VAR_NAME}` — resolved from system environment (not in SQL files)
 
 ### SQL File Loading
 
@@ -136,6 +136,7 @@ Every Java source file carries the standard Apache 2.0 header comment.
 
 - `README-fr.md` — documentation complète en français
 - `README-en.md` — full documentation in English
+- Keep both in sync. `SourceConfigSchemaTest` validates their YAML examples
 
 ## Adding a New Source Type
 

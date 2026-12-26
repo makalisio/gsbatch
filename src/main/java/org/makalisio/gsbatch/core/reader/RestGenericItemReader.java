@@ -51,7 +51,7 @@ import java.util.*;
  *   <li>Environment variable resolution (${VAR})</li>
  *   <li>JsonPath extraction from nested JSON responses</li>
  *   <li>Automatic retry on transient HTTP errors (429, 503, 504)</li>
- *   <li>Authentication (API_KEY, BEARER, OAUTH2)</li>
+ *   <li>Authentication (API_KEY, BEARER)</li>
  * </ul>
  *
  * @author Makalisio
