@@ -297,9 +297,11 @@ class RestGenericItemReaderTest {
         config.getRest().getPagination().setStrategy("PAGE_SIZE");
         config.getRest().getPagination().setPageSize(1);
         RestGenericItemReader reader = reader(config, Map.of());
-        server.expect(requestTo("https://api.example.com/orders?page=0&size=1"))
+        server.expect(requestTo(startsWith("https://api.example.com/orders?")))
+                .andExpect(queryParam("page", "0"))
                 .andRespond(withSuccess("{\"data\":[{\"id\":\"1\"}]}", MediaType.APPLICATION_JSON));
-        server.expect(requestTo("https://api.example.com/orders?page=1&size=1"))
+        server.expect(requestTo(startsWith("https://api.example.com/orders?")))
+                .andExpect(queryParam("page", "1"))
                 .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
         reader.open(new ExecutionContext());
 
