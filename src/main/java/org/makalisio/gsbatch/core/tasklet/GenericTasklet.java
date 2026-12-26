@@ -19,6 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.makalisio.gsbatch.core.model.ExecutionType;
 import org.makalisio.gsbatch.core.model.StepConfig;
 import org.makalisio.gsbatch.core.reader.SqlFileLoader;
+import org.makalisio.gsbatch.core.transaction.SecondaryTransaction;
 import org.springframework.batch.core.step.StepContribution;
 import org.springframework.batch.core.scope.context.ChunkContext;
 import org.springframework.batch.core.step.tasklet.Tasklet;
@@ -47,7 +48,9 @@ import java.util.Map;
  * <h2>Multi-statement SQL within the same transaction</h2>
  * <p>Spring Batch automatically starts a transaction before calling
  * {@code execute()}. All SQL statements are executed within this
- * transaction. In case of an exception, Spring Batch performs a rollback.</p>
+ * transaction. In case of an exception, Spring Batch performs a rollback.
+ * On a secondary database, they run in a transaction of that database instead
+ * (see {@link SecondaryTransaction}).</p>
  *
  * <pre>
  * -- pre_orders.sql: multiple statements in the same transaction
@@ -115,10 +118,14 @@ public class GenericTasklet implements Tasklet {
                 "Unknown step type: '" + type + "'. Accepted values: SQL, JAVA");
         }
 
-        switch (executionType) {
-            case SQL -> executeSql(contribution);
-            case JAVA -> executeJava(contribution, chunkContext);
-        }
+        SecondaryTransaction transaction = SecondaryTransaction.forStep(
+                stepConfig, applicationContext, defaultDataSource, "step");
+        transaction.run(() -> {
+            switch (executionType) {
+                case SQL -> executeSql(contribution);
+                case JAVA -> executeJava(contribution, chunkContext);
+            }
+        });
 
         return RepeatStatus.FINISHED;
     }

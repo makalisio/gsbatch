@@ -1,0 +1,25 @@
+# Source d'intégration : base secondaire sans gestionnaire de transactions (doit échouer).
+name: it-csv-secondary-no-tx
+type: CSV
+chunkSize: 10
+
+path: target/it-data/it-skip.csv
+delimiter: ";"
+
+columns:
+  - name: order_id
+    type: STRING
+  - name: amount
+    type: DECIMAL
+
+preprocessing:
+  enabled: true
+  type: SQL
+  sqlDirectory: classpath:sql-it
+  sqlFile: pre_it_orders.sql
+
+writer:
+  type: SQL
+  sqlDirectory: classpath:sql-it
+  sqlFile: insert_it_orders.sql
+  dataSourceBean: secondaryDataSource

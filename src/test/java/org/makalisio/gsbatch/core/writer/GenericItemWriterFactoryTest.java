@@ -88,7 +88,7 @@ class GenericItemWriterFactoryTest {
 
         factory.buildWriter(config);
 
-        verify(beanFactory).getBean("secondaryDS", DataSource.class);
+        verify(beanFactory, atLeastOnce()).getBean("secondaryDS", DataSource.class);
     }
 
     // ── Case 1 : WriterConfig déclaratif — type JAVA ─────────────────────────

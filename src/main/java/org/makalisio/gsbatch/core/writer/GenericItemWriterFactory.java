@@ -23,6 +23,7 @@ import org.makalisio.gsbatch.core.model.GenericRecord;
 import org.makalisio.gsbatch.core.model.SourceConfig;
 import org.makalisio.gsbatch.core.model.WriterConfig;
 import org.makalisio.gsbatch.core.reader.SqlFileLoader;
+import org.makalisio.gsbatch.core.transaction.SecondaryTransaction;
 import org.makalisio.gsbatch.core.util.BeanNameResolver;
 import org.springframework.batch.infrastructure.item.ItemWriter;
 import org.springframework.beans.factory.BeanFactory;
@@ -141,10 +142,13 @@ public class GenericItemWriterFactory {
             );
         }
 
-        return switch (executionType) {
+        SecondaryTransaction transaction =
+                SecondaryTransaction.forWriter(writerConfig, beanFactory, defaultDataSource);
+        ItemWriter<GenericRecord> writer = switch (executionType) {
             case SQL -> buildSqlWriter(config, writerConfig);
             case JAVA -> buildJavaWriter(config, writerConfig.getBeanName());
         };
+        return transaction.isRequired() ? new TransactionalItemWriter(writer, transaction) : writer;
     }
 
     /**

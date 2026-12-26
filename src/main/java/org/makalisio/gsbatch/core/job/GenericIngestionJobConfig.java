@@ -28,6 +28,7 @@ import org.makalisio.gsbatch.core.reject.LoggingRejectHandler;
 import org.makalisio.gsbatch.core.reject.RejectHandler;
 import org.makalisio.gsbatch.core.reject.RejectSkipListener;
 import org.makalisio.gsbatch.core.tasklet.GenericTasklet;
+import org.makalisio.gsbatch.core.transaction.SecondaryTransaction;
 import org.makalisio.gsbatch.core.writer.DelegatingItemStreamWriter;
 import org.makalisio.gsbatch.core.writer.GenericItemWriterFactory;
 import org.springframework.batch.core.job.Job;
@@ -167,6 +168,8 @@ public class GenericIngestionJobConfig {
             @Value("#{jobParameters}") Map<String, Object> jobParameters) {
 
         SourceConfig config = configLoader.load(sourceName);
+        // First step of the job: check all the steps before any data is changed
+        SecondaryTransaction.validate(config, applicationContext, defaultDataSource);
         Tasklet tasklet = new GenericTasklet(
                 config.getPreprocessing(),
                 Collections.unmodifiableMap(jobParameters),

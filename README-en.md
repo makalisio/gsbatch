@@ -15,6 +15,8 @@ Stack: Java 21 · Spring Boot 4.2.x · Spring Batch 6
 
 > **`onError: SKIP` now skips data errors only.** Breaking change: a technical failure, or any other exception from a processor or a writer, fails the job. To reject a record, throw `InvalidRecordException`. See [With SQL Writer](#with-sql-writer).
 
+> **A secondary database requires its transaction manager.** Breaking change: a `dataSourceBean` of `writer`, `preprocessing` or `postprocessing` other than the primary database must come with `transactionManagerBean`, otherwise the job fails. See [Writing to a Secondary Database](#writing-to-a-secondary-database).
+
 
 > Documentation available in: [Français](README-fr.md) · **English**
 
@@ -337,6 +339,26 @@ columns:
   - name: trade_id
     type: STRING
 ```
+
+### Writing to a Secondary Database
+
+The step transaction only covers the primary database. To write elsewhere, declare the DataSource **and** its transaction manager, on `writer`, `preprocessing` or `postprocessing`:
+
+```yaml
+writer:
+  type: SQL
+  sqlDirectory: /opt/batch/sql
+  sqlFile: merge_trades.sql
+  dataSourceBean: reportingDataSource
+  transactionManagerBean: reportingTransactionManager
+```
+
+- A chunk is written entirely or not at all. So are the statements of a pre/post-processing file.
+- Without `transactionManagerBean`, or if it manages another database, the job fails before changing any data.
+- With `type: JAVA`, `transactionManagerBean` runs the bean in a transaction of this manager.
+- With several databases, mark the primary DataSource and transaction manager `@Primary`.
+
+> **This is not an XA transaction.** The secondary database is committed first, then the primary one with the job progress. If the second commit fails, the chunk is written again on restart: use idempotent writes (`MERGE`), not plain `INSERT`s.
 
 ### With SQL Writer
 

@@ -94,6 +94,13 @@ public class WriterConfig {
     private String dataSourceBean;
 
     /**
+     * Bean name of the transaction manager of the secondary database. Required if
+     * {@code dataSourceBean} is not the primary DataSource: the step transaction does not
+     * cover it. With {@code type=JAVA}, runs the bean in a transaction of this manager.
+     */
+    private String transactionManagerBean;
+
+    /**
      * Behaviour on row error.
      *
      * <ul>

@@ -75,6 +75,12 @@ silently never fire.)
 - Looks for `{sourceName}Processor` bean → uses it if found
 - Otherwise → identity/pass-through (processor is always optional)
 
+### Secondary database (`dataSourceBean` + `transactionManagerBean`)
+
+- The step transaction only covers the primary database: `SecondaryTransaction` runs writer and pre/post-processing writes in a transaction of the secondary one
+- It commits before the step transaction (at-least-once, no XA): never swap this order, it would lose chunks
+- A secondary `dataSourceBean` without a matching `transactionManagerBean` fails the job before its first step
+
 ### Rejects (`writer.onError=SKIP`)
 
 - `DataErrorSkipPolicy` skips data errors only (`InvalidRecordException`, CSV parsing, validation, integrity violations); anything else fails the job
