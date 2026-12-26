@@ -38,6 +38,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Loads and prepares SQL queries from external files.
@@ -88,6 +89,14 @@ public class SqlFileLoader {
      * than a filesystem path (e.g. {@code classpath:sql}).
      */
     private static final String CLASSPATH_PREFIX = "classpath:";
+
+    /**
+     * Quoted strings, quoted identifiers and block comments: Spring binds nothing inside them,
+     * so a colon there ({@code 'HH24:MI:SS'}) is not a parameter. A doubled quote needs no
+     * special case: it reads as the end of a literal and the start of the next one.
+     */
+    private static final Pattern LITERAL_OR_COMMENT =
+            Pattern.compile("'[^']*'|\"[^\"]*\"|/\\*.*?\\*/", Pattern.DOTALL);
 
     // ─────────────────────────────────────────────────────────────────────────
     //  Public API
@@ -402,7 +411,8 @@ public class SqlFileLoader {
      * <p>Uses a regex because {@code ParsedSql.getParameterNames()} is package-private.</p>
      *
      * <p>The order of names is preserved (order of appearance in the SQL).
-     * Duplicates are removed (the same parameter may appear multiple times).</p>
+     * Duplicates are removed (the same parameter may appear multiple times).
+     * Quoted strings and comments are ignored, like Spring does when it binds the values.</p>
      *
      * @param sql the raw SQL (with {@code :paramName})
      * @return ordered and deduplicated list of parameter names
@@ -413,7 +423,8 @@ public class SqlFileLoader {
         // names are extracted directly from the raw SQL via this regex instead.
         // LinkedHashSet: deduplicates while preserving insertion order
         LinkedHashSet<String> names = new LinkedHashSet<>();
-        Matcher matcher = VariableResolver.BIND_PARAM_PATTERN.matcher(sql);
+        Matcher matcher = VariableResolver.BIND_PARAM_PATTERN.matcher(
+                LITERAL_OR_COMMENT.matcher(sql).replaceAll(" "));
         while (matcher.find()) {
             // matcher.group(1) contains ":paramName", we strip the ":"
             names.add(matcher.group(1).substring(1));

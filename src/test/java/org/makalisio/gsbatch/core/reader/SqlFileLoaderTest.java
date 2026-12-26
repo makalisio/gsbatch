@@ -203,6 +203,32 @@ class SqlFileLoaderTest {
         assertThat(stmts).hasSize(1);
     }
 
+    // ── colons that are not parameters ───────────────────────────────────────
+
+    @Test
+    void loadStatements_oracleTimeFormat_isNotABindParam() throws IOException {
+        writeSql("time.sql",
+                "DELETE FROM T WHERE created >= TO_DATE(:from, 'YYYY-MM-DD HH24:MI:SS') AND src = 'it''s :x'");
+
+        SqlFileLoader.LoadedSql stmt = loader.loadStatements(
+                tempDir.toString(), "time.sql", Map.of("from", "2026-01-15 00:00:00")).get(0);
+
+        assertThat(stmt.getParameterNames()).containsExactly("from");
+        assertThat(stmt.getExecutableSql()).isEqualTo(
+                "DELETE FROM T WHERE created >= TO_DATE(?, 'YYYY-MM-DD HH24:MI:SS') AND src = 'it''s :x'");
+    }
+
+    @Test
+    void loadStatements_colonInQuotedIdentifierOrBlockComment_isNotABindParam() throws IOException {
+        writeSql("quoted.sql", "UPDATE T /* it's :old\n :syntax */ SET \"a:b\" = :value");
+
+        SqlFileLoader.LoadedSql stmt = loader.loadStatements(
+                tempDir.toString(), "quoted.sql", Map.of("value", "1")).get(0);
+
+        assertThat(stmt.getParameterNames()).containsExactly("value");
+        assertThat(stmt.getExecutableSql()).contains("\"a:b\" = ?");
+    }
+
     // ── classpath: prefix resolution ─────────────────────────────────────────
 
     @Test
