@@ -85,7 +85,6 @@ class SqlGenericItemReaderBuilderTest {
 
         reader = new SqlGenericItemReaderBuilder(
                 new SqlFileLoader(), database, new DefaultListableBeanFactory()).build(config, Map.of());
-        reader.afterPropertiesSet();
         reader.open(new ExecutionContext());
         return reader;
     }

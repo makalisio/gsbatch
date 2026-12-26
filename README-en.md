@@ -294,7 +294,6 @@ columns:
     required: true
   - name: amount
     type: DECIMAL
-    format: "#0.00"
   - name: trade_date
     type: DATE
     format: "yyyy-MM-dd"
@@ -371,7 +370,6 @@ columns:
     type: INTEGER
   - name: price
     type: DECIMAL
-    format: "#0.00"
   - name: trade_date
     type: DATE
     format: "yyyy-MM-dd"
@@ -382,9 +380,9 @@ columns:
 - `FlatFileItemReader` implements `ItemStream` — do not call `afterPropertiesSet()` manually
 - Spring Batch manages the lifecycle (`open` / `read` / `update` / `close`)
 
----
-
 **Conversion**: each value is converted to the column `type`, and an invalid value fails the read. A blank optional value is `null` (or an empty string for `STRING`). Without a `type`, the value stays text. Numbers use a decimal point.
+
+---
 
 ### 4.2 SQL
 
@@ -403,9 +401,9 @@ columns:
     type: DECIMAL
 ```
 
----
-
 **Declared columns**: when `columns` is set, the query must return every declared column, otherwise the read fails. Values keep their JDBC type; `required` and `defaultValue` apply to `NULL` or blank values.
+
+---
 
 ### 4.3 REST
 
