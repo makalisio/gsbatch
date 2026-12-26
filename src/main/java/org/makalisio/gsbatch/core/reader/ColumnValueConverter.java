@@ -66,6 +66,17 @@ public class ColumnValueConverter {
      * @throws IllegalStateException if the value cannot be converted to the column type
      */
     public Object convert(Object value, ColumnConfig column) {
+        return convert(value, column, false);
+    }
+
+    /**
+     * Same as {@link #convert(Object, ColumnConfig)}, for text that may use a decimal comma.
+     *
+     * @param decimalComma {@code true} if DECIMAL and DOUBLE text uses a comma as decimal
+     *                     separator. A dot is then rejected, never guessed: "1.234" may be
+     *                     a thousands separator
+     */
+    Object convert(Object value, ColumnConfig column, boolean decimalComma) {
         if (value == null) {
             return null;
         }
@@ -76,8 +87,8 @@ public class ColumnValueConverter {
             return switch (type) {
                 case "STRING" -> convertToString(value, column);
                 case "INTEGER", "LONG" -> convertToLong(value);
-                case "DECIMAL" -> convertToBigDecimal(value);
-                case "DOUBLE" -> convertToDouble(value);
+                case "DECIMAL" -> convertToBigDecimal(decimalComma ? withDecimalDot(value) : value);
+                case "DOUBLE" -> convertToDouble(decimalComma ? withDecimalDot(value) : value);
                 case "BOOLEAN" -> convertToBoolean(value);
                 case "DATE" -> convertToDate(value, column.getFormat());
                 case "DATETIME" -> convertToDateTime(value, column.getFormat());
@@ -157,6 +168,14 @@ public class ColumnValueConverter {
             return decimal;
         }
         return new BigDecimal(trimmed(value));
+    }
+
+    private static String withDecimalDot(Object value) {
+        String text = value.toString();
+        if (text.indexOf('.') >= 0) {
+            throw new IllegalArgumentException("unexpected '.', the decimal separator is ','");
+        }
+        return text.replace(',', '.');
     }
 
     private Double convertToDouble(Object value) {

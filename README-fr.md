@@ -9,7 +9,7 @@ Stack : Java 21 · Spring Boot 4.2.x · Spring Batch 6
 
 > **Les valeurs invalides ne deviennent plus `null`.** Changement cassant :
 > - **`GenericRecord`** : `getInteger()`, `getLong()` et `getDouble()` lèvent une exception si la valeur est présente mais invalide (ex. `1000.50` lu par `getInteger()`). `null` signifie : valeur absente ou vide.
-> - **CSV** : les valeurs sont converties selon le `type` déclaré. Déclarer `STRING` pour garder le texte brut, notamment pour les nombres à virgule (`1234,56`).
+> - **CSV** : les valeurs sont converties selon le `type` déclaré. Pour des nombres à virgule (`1234,56`), ajouter `decimalSeparator: ","`. Déclarer `STRING` pour garder le texte brut.
 > - **SQL** : une colonne déclarée mais absente de la requête fait échouer la lecture ; `required` et `defaultValue` sont appliqués.
 > - **`BOOLEAN`** (REST, SOAP, CSV) : seuls `true` et `false` sont acceptés. Avant, toute autre valeur (`Y`, `1`) devenait `false`.
 
@@ -382,7 +382,7 @@ columns:
 - `FlatFileItemReader` implémente `ItemStream` — ne pas appeler `afterPropertiesSet()` manuellement
 - Spring Batch gère le lifecycle (`open` / `read` / `update` / `close`)
 
-**Conversion** : chaque valeur est convertie selon le `type` de la colonne, et une valeur invalide fait échouer la lecture. Une valeur vide et facultative donne `null` (ou une chaîne vide en `STRING`). Sans `type`, la valeur reste du texte. Les nombres utilisent le point décimal.
+**Conversion** : chaque valeur est convertie selon le `type` de la colonne, et une valeur invalide fait échouer la lecture. Une valeur vide et facultative donne `null` (ou une chaîne vide en `STRING`). Sans `type`, la valeur reste du texte. Les nombres utilisent le point décimal, ou la virgule avec `decimalSeparator: ","` au niveau de la source : un nombre contenant un point est alors rejeté. Les séparateurs de milliers ne sont pas gérés, et `defaultValue` s'écrit toujours avec un point.
 
 ---
 

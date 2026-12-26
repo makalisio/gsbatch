@@ -47,6 +47,11 @@ class CsvGenericItemReaderBuilderTest {
     }
 
     private FlatFileItemReader<GenericRecord> reader(String csv, ColumnConfig... columns) throws IOException {
+        return readerWithSeparator(null, csv, columns);
+    }
+
+    private FlatFileItemReader<GenericRecord> readerWithSeparator(String decimalSeparator, String csv,
+                                                                  ColumnConfig... columns) throws IOException {
         Path file = tempDir.resolve("data.csv");
         Files.writeString(file, csv);
 
@@ -55,6 +60,8 @@ class CsvGenericItemReaderBuilderTest {
         config.setType("CSV");
         config.setPath(file.toString());
         config.setColumns(List.of(columns));
+        config.setDecimalSeparator(decimalSeparator);
+        config.validate();
 
         FlatFileItemReader<GenericRecord> reader = new CsvGenericItemReaderBuilder().build(config);
         reader.open(new ExecutionContext());
@@ -137,6 +144,46 @@ class CsvGenericItemReaderBuilderTest {
 
         assertThat(reader("id;amount\n1;\n", typed("id", "STRING", null), amount).read().get("amount"))
                 .isEqualTo(new BigDecimal("0.00"));
+    }
+
+    // ── decimalSeparator ─────────────────────────────────────────────────────
+
+    @Test
+    void read_decimalComma_isConvertedExactly() throws Exception {
+        GenericRecord record = readerWithSeparator(",",
+                "amount;rate;label\n-12345678901234567,89;1,5;a,b\n",
+                typed("amount", "DECIMAL", null), typed("rate", "DOUBLE", null), typed("label", "STRING", null)).read();
+
+        assertThat(record.get("amount")).isEqualTo(new BigDecimal("-12345678901234567.89"));
+        assertThat(record.get("rate")).isEqualTo(1.5);
+        assertThat(record.get("label")).isEqualTo("a,b");
+    }
+
+    @Test
+    void read_dotWithDecimalComma_failsInsteadOfGuessing() throws Exception {
+        // 1.234 could be 1234 (thousands separator) or 1.234
+        FlatFileItemReader<GenericRecord> reader = readerWithSeparator(",",
+                "id;amount\n1;1.234\n2;1.234,56\n", typed("id", "STRING", null), typed("amount", "DECIMAL", null));
+
+        assertThatThrownBy(reader::read).hasStackTraceContaining("'1.234'");
+        assertThatThrownBy(reader::read).hasStackTraceContaining("'1.234,56'");
+    }
+
+    @Test
+    void read_commaWithoutDecimalSeparator_fails() throws Exception {
+        FlatFileItemReader<GenericRecord> reader = reader(
+                "id;amount\n1;1234,56\n", typed("id", "STRING", null), typed("amount", "DECIMAL", null));
+
+        assertThatThrownBy(reader::read).hasStackTraceContaining("'1234,56'");
+    }
+
+    @Test
+    void read_defaultValueWithDecimalComma_stillUsesDot() throws Exception {
+        ColumnConfig amount = column("amount", "0.50", false);
+        amount.setType("DECIMAL");
+
+        assertThat(readerWithSeparator(",", "id;amount\n1;\n", typed("id", "STRING", null), amount)
+                .read().get("amount")).isEqualTo(new BigDecimal("0.50"));
     }
 
     @Test

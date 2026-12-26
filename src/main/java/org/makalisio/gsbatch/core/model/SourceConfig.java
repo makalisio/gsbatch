@@ -77,6 +77,14 @@ public class SourceConfig {
     /** Ignorer la ligne d'en-tete (defaut : true) */
     private boolean skipHeader = true;
 
+    /**
+     * Separateur decimal des colonnes DECIMAL et DOUBLE du fichier CSV : "." (defaut)
+     * ou ",". Avec ",", un nombre contenant un point est rejete plutot que mal
+     * interprete : "1.234" pourrait etre un separateur de milliers.
+     * Les defaultValue du YAML s'ecrivent toujours avec un point.
+     */
+    private String decimalSeparator;
+
     /** Liste des colonnes */
     private List<ColumnConfig> columns = new ArrayList<>();
 
@@ -261,6 +269,18 @@ public class SourceConfig {
         }
 
         SourceType sourceType = getSourceType();
+
+        if (decimalSeparator != null) {
+            if (sourceType != SourceType.CSV) {
+                throw new IllegalStateException(
+                        "decimalSeparator is only supported for CSV sources, not for source: " + name);
+            }
+            if (!".".equals(decimalSeparator) && !",".equals(decimalSeparator)) {
+                throw new IllegalStateException(String.format(
+                        "Invalid decimalSeparator '%s' for source: %s. Accepted values: '.' or ','",
+                        decimalSeparator, name));
+            }
+        }
 
         switch (sourceType) {
             case CSV -> {

@@ -44,6 +44,12 @@
       "default": true,
       "description": "Whether to skip the first (header) line of the CSV file."
     },
+    "decimalSeparator": {
+      "type": "string",
+      "enum": [".", ","],
+      "default": ".",
+      "description": "Decimal separator of DECIMAL and DOUBLE columns in the CSV file (type=CSV only). With ',', a number containing a dot is rejected. Thousands separators are not supported. A defaultValue always uses a dot."
+    },
     "columns": {
       "type": "array",
       "description": "Column definitions. Required and non-empty when type=CSV. Optional for SQL (explicit column mapping instead of JDBC metadata auto-mapping) and for REST/SOAP (drives JSON/XPath extraction and type conversion).",

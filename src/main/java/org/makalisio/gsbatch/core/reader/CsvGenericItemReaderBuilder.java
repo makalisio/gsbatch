@@ -83,10 +83,11 @@ public class CsvGenericItemReaderBuilder {
         lineMapper.setLineTokenizer(tokenizer);
         // One converter per reader: its date formatter cache is not thread-safe
         ColumnValueConverter converter = new ColumnValueConverter();
+        boolean decimalComma = ",".equals(config.getDecimalSeparator());
         lineMapper.setFieldSetMapper(fieldSet -> {
             GenericRecord record = new GenericRecord();
             for (ColumnConfig col : config.getColumns()) {
-                record.put(col.getName(), toColumnValue(fieldSet.readString(col.getName()), col, converter));
+                record.put(col.getName(), toColumnValue(fieldSet.readString(col.getName()), col, converter, decimalComma));
             }
             return record;
         });
@@ -109,8 +110,10 @@ public class CsvGenericItemReaderBuilder {
      * <p>A blank optional value stays an empty string for a STRING (or untyped) column,
      * and is {@code null} for any other type. A value that cannot be converted fails the read.</p>
      */
-    private static Object toColumnValue(String raw, ColumnConfig col, ColumnValueConverter converter) {
-        Object value = converter.applyMissingValueRules(raw != null ? raw.trim() : null, col);
+    private static Object toColumnValue(String raw, ColumnConfig col, ColumnValueConverter converter,
+                                        boolean decimalComma) {
+        String text = raw != null ? raw.trim() : null;
+        Object value = converter.applyMissingValueRules(text, col);
         String type = col.getType();
         if (type == null || type.isBlank() || "STRING".equalsIgnoreCase(type)) {
             return value;
@@ -118,7 +121,9 @@ public class CsvGenericItemReaderBuilder {
         if (value == null || value.toString().isBlank()) {
             return null;
         }
-        return converter.convert(value, col);
+        // The separator describes the file: a defaultValue comes from the YAML and uses a dot
+        boolean fromFile = value == text;
+        return converter.convert(value, col, decimalComma && fromFile);
     }
 
     /**

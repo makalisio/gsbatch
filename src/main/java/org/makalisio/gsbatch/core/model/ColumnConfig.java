@@ -46,7 +46,7 @@ public class ColumnConfig {
 
     /**
      * Optional format pattern for DATE and DATETIME columns, e.g. "dd/MM/yyyy".
-     * Ignored for other types: numbers must use a dot as decimal separator.
+     * Ignored for other types: see {@code decimalSeparator} for CSV numbers.
      */
     private String format;
 

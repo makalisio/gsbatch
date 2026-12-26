@@ -9,7 +9,7 @@ Stack: Java 21 · Spring Boot 4.2.x · Spring Batch 6
 
 > **Invalid values no longer become `null`.** Breaking change:
 > - **`GenericRecord`**: `getInteger()`, `getLong()` and `getDouble()` throw if the value is present but invalid (e.g. `1000.50` read with `getInteger()`). `null` means missing or blank.
-> - **CSV**: values are converted to the declared `type`. Declare `STRING` to keep the raw text, in particular for numbers with a decimal comma (`1234,56`).
+> - **CSV**: values are converted to the declared `type`. For numbers with a decimal comma (`1234,56`), add `decimalSeparator: ","`. Declare `STRING` to keep the raw text.
 > - **SQL**: a declared column that the query does not return fails the read; `required` and `defaultValue` are applied.
 > - **`BOOLEAN`** (REST, SOAP, CSV): only `true` and `false` are accepted. Any other value (`Y`, `1`) used to become `false`.
 
@@ -380,7 +380,7 @@ columns:
 - `FlatFileItemReader` implements `ItemStream` — do not call `afterPropertiesSet()` manually
 - Spring Batch manages the lifecycle (`open` / `read` / `update` / `close`)
 
-**Conversion**: each value is converted to the column `type`, and an invalid value fails the read. A blank optional value is `null` (or an empty string for `STRING`). Without a `type`, the value stays text. Numbers use a decimal point.
+**Conversion**: each value is converted to the column `type`, and an invalid value fails the read. A blank optional value is `null` (or an empty string for `STRING`). Without a `type`, the value stays text. Numbers use a decimal point, or a comma with `decimalSeparator: ","` at source level: a number containing a dot is then rejected. Thousands separators are not supported, and `defaultValue` always uses a dot.
 
 ---
 
