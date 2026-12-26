@@ -23,6 +23,7 @@ import org.makalisio.gsbatch.core.model.SoapConfig;
 import org.makalisio.gsbatch.core.model.SourceConfig;
 import org.springframework.batch.infrastructure.item.ExecutionContext;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -54,6 +55,21 @@ class SoapGenericItemReaderTest {
         assertThat(second).isNotNull();
         assertThat(second.getString("tradeId")).isEqualTo("T2");
         assertThat(reader.read()).isNull();
+
+        reader.close();
+    }
+
+    @Test
+    void read_decimalColumn_keepsExactValue() throws Exception {
+        String response = ENVELOPE_OPEN
+                + "<soapenv:Body><GetTradesResponse>"
+                + "<trade><tradeId>12345678901234567.89</tradeId></trade>"
+                + "</GetTradesResponse></soapenv:Body></soapenv:Envelope>";
+
+        SoapGenericItemReader reader = reader(request -> response, "DECIMAL");
+        reader.open(new ExecutionContext());
+
+        assertThat(reader.read().get("tradeId")).isEqualTo(new BigDecimal("12345678901234567.89"));
 
         reader.close();
     }
@@ -165,13 +181,17 @@ class SoapGenericItemReaderTest {
     }
 
     private SoapGenericItemReader reader(SoapGenericItemReader.SoapClient soapClient) {
+        return reader(soapClient, "STRING");
+    }
+
+    private SoapGenericItemReader reader(SoapGenericItemReader.SoapClient soapClient, String tradeIdType) {
         SourceConfig sourceConfig = new SourceConfig();
         sourceConfig.setName("trades");
         sourceConfig.setType("SOAP");
 
         ColumnConfig tradeId = new ColumnConfig();
         tradeId.setName("tradeId");
-        tradeId.setType("STRING");
+        tradeId.setType(tradeIdType);
         sourceConfig.setColumns(List.of(tradeId));
 
         SoapConfig soapConfig = new SoapConfig();

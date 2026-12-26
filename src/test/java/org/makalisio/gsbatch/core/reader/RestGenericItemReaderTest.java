@@ -31,6 +31,7 @@ import org.springframework.retry.support.RetryTemplate;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -112,6 +113,47 @@ class RestGenericItemReaderTest {
         assertThat(first.getDouble("amount")).isEqualTo(10.5);
         assertThat(second.getString("id")).isEqualTo("2");
         assertThat(third).isNull();
+
+        reader.close();
+        server.verify();
+    }
+
+    @Test
+    void read_decimalColumn_keepsExactJsonNumber() throws Exception {
+        SourceConfig config = sourceConfig("https://api.example.com/orders");
+        RestGenericItemReader reader = reader(config, Map.of());
+
+        server.expect(requestTo("https://api.example.com/orders"))
+                .andRespond(withSuccess(
+                        "{\"data\":[{\"id\":\"1\",\"amount\":12345678901234567.89},{\"id\":\"2\",\"amount\":10.50},"
+                                + "{\"id\":\"3\",\"amount\":9007199254740993.5}]}",
+                        MediaType.APPLICATION_JSON));
+
+        reader.open(new ExecutionContext());
+
+        assertThat(reader.read().get("amount")).isEqualTo(new BigDecimal("12345678901234567.89"));
+        assertThat(reader.read().get("amount")).isEqualTo(new BigDecimal("10.50"));
+        // Short enough for json-smart to parse it as a (rounded) Double
+        assertThat(reader.read().get("amount")).isEqualTo(new BigDecimal("9007199254740993.5"));
+
+        reader.close();
+        server.verify();
+    }
+
+    @Test
+    void read_decimalColumnWithJsonPath_keepsExactJsonNumber() throws Exception {
+        SourceConfig config = sourceConfig("https://api.example.com/orders");
+        config.getColumns().get(1).setJsonPath("$.price.value");
+        RestGenericItemReader reader = reader(config, Map.of());
+
+        server.expect(requestTo("https://api.example.com/orders"))
+                .andRespond(withSuccess(
+                        "{\"data\":[{\"id\":\"1\",\"price\":{\"value\":12345678901234567.89}}]}",
+                        MediaType.APPLICATION_JSON));
+
+        reader.open(new ExecutionContext());
+
+        assertThat(reader.read().get("amount")).isEqualTo(new BigDecimal("12345678901234567.89"));
 
         reader.close();
         server.verify();

@@ -148,7 +148,7 @@
         "type": {
           "type": "string",
           "enum": ["STRING", "INTEGER", "LONG", "DECIMAL", "DOUBLE", "BOOLEAN", "DATE", "DATETIME"],
-          "description": "Value type used for conversion. Required for REST/SOAP sources (a missing type fails fast at config load). Not used by CSV or SQL readers, which convert independently."
+          "description": "Value type used for conversion. Required for REST/SOAP sources (a missing type fails fast at config load). Not used by CSV or SQL readers, which convert independently. DECIMAL is exact (BigDecimal): use it for amounts and prices. DOUBLE is a floating-point approximation."
         },
         "format": {
           "type": "string",

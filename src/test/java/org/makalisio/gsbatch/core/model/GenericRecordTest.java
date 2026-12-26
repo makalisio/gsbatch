@@ -17,6 +17,7 @@ package org.makalisio.gsbatch.core.model;
 
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.*;
@@ -205,6 +206,47 @@ class GenericRecordTest {
     @Test
     void getDouble_missingKey_returnsNull() {
         assertThat(new GenericRecord().getDouble("missing")).isNull();
+    }
+
+    // ── getBigDecimal() ──────────────────────────────────────────────────────
+
+    @Test
+    void getBigDecimal_fromBigDecimal_returnsSameValue() {
+        GenericRecord record = new GenericRecord();
+        record.put("price", new BigDecimal("12345678901234567.89"));
+        assertThat(record.getBigDecimal("price")).isEqualTo(new BigDecimal("12345678901234567.89"));
+    }
+
+    @Test
+    void getBigDecimal_fromString_keepsAllDigits() {
+        GenericRecord record = new GenericRecord();
+        record.put("price", " 12345678901234567.89 ");
+        assertThat(record.getBigDecimal("price")).isEqualTo(new BigDecimal("12345678901234567.89"));
+    }
+
+    @Test
+    void getBigDecimal_missingOrBlank_returnsNull() {
+        GenericRecord record = new GenericRecord();
+        record.put("price", "  ");
+        assertThat(record.getBigDecimal("price")).isNull();
+        assertThat(record.getBigDecimal("missing")).isNull();
+    }
+
+    @Test
+    void getBigDecimal_invalidValue_failsWithFieldAndValueInMessage() {
+        GenericRecord record = new GenericRecord();
+        record.put("price", "xyz");
+        assertThatThrownBy(() -> record.getBigDecimal("price"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("price")
+                .hasMessageContaining("xyz");
+    }
+
+    @Test
+    void getDouble_fromBigDecimal_stillWorks() {
+        GenericRecord record = new GenericRecord();
+        record.put("price", new BigDecimal("10.50"));
+        assertThat(record.getDouble("price")).isEqualTo(10.5);
     }
 
     // ── containsKey() ────────────────────────────────────────────────────────

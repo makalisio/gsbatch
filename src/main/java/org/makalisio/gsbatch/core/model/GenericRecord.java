@@ -15,6 +15,7 @@
  */
 package org.makalisio.gsbatch.core.model;
 
+import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -153,6 +154,38 @@ public class GenericRecord {
             return Double.parseDouble(value.toString());
         } catch (NumberFormatException e) {
             return null;
+        }
+    }
+
+    /**
+     * Gets a value as a BigDecimal. Use this accessor, not {@link #getDouble(String)},
+     * for amounts and prices: it never loses precision.
+     *
+     * <p>Unlike the other numeric accessors, a value that is present but is not a
+     * number is an error, not a {@code null}: an invalid amount must not be mistaken
+     * for a missing one.</p>
+     *
+     * @param name the field name
+     * @return the value as BigDecimal, or null if not found or blank
+     * @throws IllegalStateException if the value is present but is not a valid number
+     */
+    public BigDecimal getBigDecimal(String name) {
+        Object value = values.get(name);
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof BigDecimal) {
+            return (BigDecimal) value;
+        }
+        String text = value.toString().trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return new BigDecimal(text);
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException(
+                    "Field '" + name + "' is not a valid decimal number: '" + value + "'", e);
         }
     }
 

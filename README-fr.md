@@ -5,6 +5,8 @@ Stack : Java 21 · Spring Boot 4.2.x · Spring Batch 6
 
 > **Version 2.0 — migration vers Spring Boot 4 / Spring Framework 7 / Spring Batch 6.** Changement cassant pour les consommateurs : Spring Batch a déplacé l'API des items vers `org.springframework.batch.infrastructure.item.*` (et `...infrastructure.repeat.*`), et `Job`, `Step`, `StepContribution`, `JobExecution`, `JobParameters` vers `core.job.*` / `core.step.*` / `core.job.parameters.*`. Les readers, writers et tasklets personnalisés doivent mettre à jour leurs imports. `spring-retry` n'étant plus géré par Boot, gsbatch en fixe la version.
 
+> **`DECIMAL` devient exact (`BigDecimal`).** Changement cassant : une colonne `DECIMAL` d'une source REST ou SOAP contient désormais un `BigDecimal`, et non plus un `Double`. Remplacer les casts `(Double) record.get("...")` par `record.getBigDecimal("...")`. `getDouble()` fonctionne toujours, mais reste approximatif. Le type `DOUBLE` est inchangé. Les réponses REST sont aussi lues plus strictement : un JSON non conforme (virgule finale, clé sans guillemets) fait échouer la lecture.
+
 
 > Documentation disponible en : **Français** · [English](README-en.md)
 
@@ -156,6 +158,7 @@ public class GenericRecord {
     String  getString(String name)
     Integer getInteger(String name)
     Double  getDouble(String name)
+    BigDecimal getBigDecimal(String name)   // montants : exact
     Long    getLong(String name)
     Map<String, Object> getValues()   // unmodifiable
 }
@@ -180,7 +183,7 @@ Racine du fichier YAML. Champs communs à tous les types :
 | Champ | Description |
 |-------|-------------|
 | `name` | Nom de la colonne |
-| `type` | `STRING`, `INTEGER`, `DECIMAL`, `DATE`, `BOOLEAN` |
+| `type` | `STRING`, `INTEGER`, `LONG`, `DECIMAL` (exact, `BigDecimal`), `DOUBLE`, `DATE`, `DATETIME`, `BOOLEAN` |
 | `format` | Format pour dates / nombres |
 | `required` | Fait échouer la lecture si la valeur est absente ou vide (sauf si `defaultValue` est défini) |
 | `defaultValue` | Utilisée si la valeur est absente ou vide, puis convertie au `type` de la colonne |
@@ -649,7 +652,7 @@ public class TradesProcessor implements ItemProcessor<GenericRecord, GenericReco
         }
         // Enrichissement
         if ("EUR".equals(item.getString("currency"))) {
-            item.put("priceUSD", item.getDouble("price") * 1.1);
+            item.put("priceUSD", item.getBigDecimal("price").multiply(new BigDecimal("1.1")));
         }
         return item;
     }
@@ -679,7 +682,7 @@ public class TradesWriter implements ItemWriter<GenericRecord> {
         Trade trade = new Trade();
         trade.setTradeId(record.getString("tradeId"));
         trade.setQuantity(record.getInteger("quantity"));
-        trade.setPrice(record.getDouble("price"));
+        trade.setPrice(record.getBigDecimal("price"));
         return trade;
     }
 }
