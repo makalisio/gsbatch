@@ -187,10 +187,10 @@ class GenericIngestionJobIntegrationTest {
     @Test
     void skip_invalidRestItem_isTracedWithASingleCall() throws Exception {
         AtomicInteger calls = new AtomicInteger();
-        JobExecution execution = launchRestSkip(calls, 200, "{\"data\":[{\"order_id\":\"R-1\",\"amount\":1.10},"
+        BatchStatus status = runRestSkip(calls, 200, "{\"data\":[{\"order_id\":\"R-1\",\"amount\":1.10},"
                 + "{\"order_id\":\"R-2\",\"amount\":\"N/A\"},{\"order_id\":\"R-3\",\"amount\":3.30}]}");
 
-        assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(status).isEqualTo(BatchStatus.COMPLETED);
         assertThat(calls).hasValue(1);
         assertThat(writtenOrders()).containsExactly("R-1", "R-3");
         assertThat(rejects()).singleElement()
@@ -199,27 +199,28 @@ class GenericIngestionJobIntegrationTest {
 
     @Test
     void skip_httpFailure_failsTheJobInsteadOfBeingSkipped() throws Exception {
-        JobExecution execution = launchRestSkip(new AtomicInteger(), 404, "{}");
+        BatchStatus status = runRestSkip(new AtomicInteger(), 404, "{}");
 
-        assertThat(execution.getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(status).isEqualTo(BatchStatus.FAILED);
         assertThat(rejects()).isEmpty();
     }
 
-    private JobExecution launchRestSkip(AtomicInteger calls, int status, String body) throws Exception {
+    // Not a JobExecution: @SpringBatchTest would take this helper for its job execution factory
+    private BatchStatus runRestSkip(AtomicInteger calls, int httpStatus, String body) throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/orders", exchange -> {
             calls.incrementAndGet();
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(status, bytes.length);
+            exchange.sendResponseHeaders(httpStatus, bytes.length);
             exchange.getResponseBody().write(bytes);
             exchange.close();
         });
         server.start();
         try {
             return jobLauncherTestUtils.launchJob(new JobParametersBuilder(params("it-rest-skip"))
-                    .addString("api_url", "http://127.0.0.1:" + server.getAddress().getPort() + "/orders")
-                    .toJobParameters());
+                    .addString("api_host", "127.0.0.1:" + server.getAddress().getPort())
+                    .toJobParameters()).getStatus();
         } finally {
             server.stop(0);
         }

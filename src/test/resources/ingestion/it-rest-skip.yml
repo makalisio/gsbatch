@@ -4,7 +4,7 @@ type: REST
 chunkSize: 10
 
 rest:
-  url: ":api_url"
+  url: "http://:api_host/orders"
   dataPath: $.data
 
 columns:
