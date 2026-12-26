@@ -15,6 +15,8 @@
  */
 package org.makalisio.gsbatch.core.model;
 
+import org.makalisio.gsbatch.core.exception.InvalidRecordException;
+
 import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.HashMap;
@@ -31,6 +33,9 @@ import java.util.Objects;
 public class GenericRecord {
 
     private final Map<String, Object> values = new HashMap<>();
+
+    // Where the record comes from, to trace a reject. Not a field: absent from getValues()
+    private Long sourcePosition;
 
     /**
      * Default constructor - creates an empty record.
@@ -89,7 +94,7 @@ public class GenericRecord {
      *
      * @param name the field name
      * @return the value as Integer, or null if not found or blank
-     * @throws IllegalStateException if the value is present but is not a valid integer
+     * @throws InvalidRecordException if the value is present but is not a valid integer
      */
     public Integer getInteger(String name) {
         Object value = values.get(name);
@@ -116,7 +121,7 @@ public class GenericRecord {
      *
      * @param name the field name
      * @return the value as Integer, or null if not found or blank
-     * @throws IllegalStateException if the value is present but is not a valid integer
+     * @throws InvalidRecordException if the value is present but is not a valid integer
      */
     public Integer getInt(String name) {
         return getInteger(name);
@@ -127,7 +132,7 @@ public class GenericRecord {
      *
      * @param name the field name
      * @return the value as Long, or null if not found or blank
-     * @throws IllegalStateException if the value is present but is not a valid long
+     * @throws InvalidRecordException if the value is present but is not a valid long
      */
     public Long getLong(String name) {
         Object value = values.get(name);
@@ -154,7 +159,7 @@ public class GenericRecord {
      *
      * @param name the field name
      * @return the value as Double, or null if not found or blank
-     * @throws IllegalStateException if the value is present but is not a valid double
+     * @throws InvalidRecordException if the value is present but is not a valid double
      */
     public Double getDouble(String name) {
         Object value = values.get(name);
@@ -185,7 +190,7 @@ public class GenericRecord {
      *
      * @param name the field name
      * @return the value as BigDecimal, or null if not found or blank
-     * @throws IllegalStateException if the value is present but is not a valid number
+     * @throws InvalidRecordException if the value is present but is not a valid number
      */
     public BigDecimal getBigDecimal(String name) {
         Object value = values.get(name);
@@ -206,9 +211,26 @@ public class GenericRecord {
         }
     }
 
-    private static IllegalStateException invalidNumber(String name, Object value, String expected,
+    /**
+     * @return 1-based position of the record in its source (physical line number for a CSV
+     *         file, item or row number otherwise), or {@code null} if unknown
+     */
+    public Long getSourcePosition() {
+        return sourcePosition;
+    }
+
+    /**
+     * Set by the readers, and copied to the record returned by a processor.
+     *
+     * @param sourcePosition 1-based position, or {@code null}
+     */
+    public void setSourcePosition(Long sourcePosition) {
+        this.sourcePosition = sourcePosition;
+    }
+
+    private static InvalidRecordException invalidNumber(String name, Object value, String expected,
                                                        RuntimeException cause) {
-        return new IllegalStateException(
+        return new InvalidRecordException(
                 "Field '" + name + "' is not a valid " + expected + ": '" + value + "'", cause);
     }
 

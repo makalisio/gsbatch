@@ -92,7 +92,11 @@ public class CsvGenericItemReaderBuilder {
             return record;
         });
 
-        FlatFileItemReader<GenericRecord> reader = new FlatFileItemReader<>(lineMapper);
+        FlatFileItemReader<GenericRecord> reader = new FlatFileItemReader<>((line, lineNumber) -> {
+            GenericRecord record = lineMapper.mapLine(line, lineNumber);
+            record.setSourcePosition((long) lineNumber);
+            return record;
+        });
         reader.setName("csvReader-" + config.getName());
         reader.setResource(new FileSystemResource(file));
         reader.setLinesToSkip(config.isSkipHeader() ? 1 : 0);

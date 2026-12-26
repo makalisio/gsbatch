@@ -16,7 +16,6 @@
 package org.makalisio.gsbatch.core.reader.pagination;
 
 import lombok.extern.slf4j.Slf4j;
-import org.makalisio.gsbatch.core.model.GenericRecord;
 import org.makalisio.gsbatch.core.model.RestConfig;
 
 import java.util.HashMap;
@@ -55,7 +54,7 @@ public class PageSizePaginationHandler implements PaginationHandler {
     }
 
     @Override
-    public void onPageFetched(List<GenericRecord> items, String jsonResponse) {
+    public void onPageFetched(List<?> items, String jsonResponse) {
         if (items.isEmpty()) {
             log.debug("Page {} returned 0 items - end of pagination", currentPage);
             done = true;

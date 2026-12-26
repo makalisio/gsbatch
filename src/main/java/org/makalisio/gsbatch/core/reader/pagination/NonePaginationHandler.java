@@ -15,7 +15,6 @@
  */
 package org.makalisio.gsbatch.core.reader.pagination;
 
-import org.makalisio.gsbatch.core.model.GenericRecord;
 
 import java.util.List;
 import java.util.Map;
@@ -36,7 +35,7 @@ public class NonePaginationHandler implements PaginationHandler {
     }
 
     @Override
-    public void onPageFetched(List<GenericRecord> items, String jsonResponse) {
+    public void onPageFetched(List<?> items, String jsonResponse) {
         done = true;
     }
 

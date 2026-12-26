@@ -19,6 +19,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.makalisio.gsbatch.core.metrics.GsbatchMetrics;
+import org.makalisio.gsbatch.core.exception.InvalidRecordException;
 import org.makalisio.gsbatch.core.model.ColumnConfig;
 import org.makalisio.gsbatch.core.model.GenericRecord;
 import org.makalisio.gsbatch.core.model.SoapConfig;
@@ -64,8 +65,9 @@ public class SoapGenericItemReader implements ItemStreamReader<GenericRecord> {
     private final Map<String, Object> jobParameters;
     private final SoapClient soapClient;
 
-    // Buffer for items from SOAP response
-    private Queue<GenericRecord> buffer = new LinkedList<>();
+    // XML nodes of the SOAP response, converted one by one in read() so that an invalid
+    // item is rejected alone instead of failing the whole response
+    private Queue<Node> buffer = new LinkedList<>();
     private int itemsRead = 0;
     private boolean responseFetched = false;
 
@@ -79,6 +81,7 @@ public class SoapGenericItemReader implements ItemStreamReader<GenericRecord> {
     // Items already committed by a previous execution, to be skipped on restart
     private int itemsToSkip = 0;
 
+    private final XPath xpath = XPathFactory.newInstance().newXPath();
     private final ColumnValueConverter columnValueConverter = new ColumnValueConverter();
     private final GsbatchMetrics metrics;
 
@@ -162,12 +165,25 @@ public class SoapGenericItemReader implements ItemStreamReader<GenericRecord> {
         }
 
         // Poll next item from buffer
-        GenericRecord record = buffer.poll();
-        if (record != null) {
-            itemsRead++;
-            metrics.itemsRead(1);
+        Node node = buffer.poll();
+        if (node == null) {
+            return null;
         }
-
+        // Counted before the conversion: a rejected item is consumed too, so a restart
+        // must skip it like the others
+        itemsRead++;
+        GenericRecord record;
+        try {
+            record = convertNodeToRecord(node, xpath);
+        } catch (InvalidRecordException e) {
+            metrics.error("invalid_record");
+            throw new InvalidRecordException(e.getMessage(), e, (long) itemsRead);
+        } catch (Exception e) {
+            metrics.error("xml_extraction");
+            throw e;
+        }
+        record.setSourcePosition((long) itemsRead);
+        metrics.itemsRead(1);
         return record;
     }
 
@@ -222,7 +238,7 @@ public class SoapGenericItemReader implements ItemStreamReader<GenericRecord> {
         }
 
         // Extract items using XPath
-        List<GenericRecord> items;
+        List<Node> items;
         try {
             items = extractItems(doc);
         } catch (Exception e) {
@@ -301,9 +317,7 @@ public class SoapGenericItemReader implements ItemStreamReader<GenericRecord> {
         }
     }
 
-    private List<GenericRecord> extractItems(Document doc) throws Exception {
-        XPath xpath = XPathFactory.newInstance().newXPath();
-
+    private List<Node> extractItems(Document doc) throws Exception {
         // Extract nodes matching dataPath
         NodeList nodes = (NodeList) xpath.evaluate(
             soapConfig.getDataPath(), doc, XPathConstants.NODESET);
@@ -315,15 +329,12 @@ public class SoapGenericItemReader implements ItemStreamReader<GenericRecord> {
 
         log.debug("XPath matched {} nodes", nodes.getLength());
 
-        // Convert each XML node to GenericRecord
-        List<GenericRecord> records = new ArrayList<>();
+        List<Node> items = new ArrayList<>();
         for (int i = 0; i < nodes.getLength(); i++) {
-            Node node = nodes.item(i);
-            GenericRecord record = convertNodeToRecord(node, xpath);
-            records.add(record);
+            items.add(nodes.item(i));
         }
 
-        return records;
+        return items;
     }
 
     private GenericRecord convertNodeToRecord(Node node, XPath xpath) throws Exception {

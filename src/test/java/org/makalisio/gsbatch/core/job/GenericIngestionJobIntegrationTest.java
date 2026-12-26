@@ -18,6 +18,8 @@ package org.makalisio.gsbatch.core.job;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.makalisio.gsbatch.core.model.GenericRecord;
+import org.makalisio.gsbatch.core.reject.JdbcRejectHandler;
+import org.makalisio.gsbatch.core.reject.RejectHandler;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.job.parameters.JobParameters;
@@ -42,13 +44,20 @@ import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import com.sun.net.httpserver.HttpServer;
+
 import javax.sql.DataSource;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -93,6 +102,7 @@ class GenericIngestionJobIntegrationTest {
             """);
         recordingWriter.reset();
         new JdbcTemplate(dataSource).update("DELETE FROM IT_ORDERS");
+        new JdbcTemplate(dataSource).update("DELETE FROM GSBATCH_REJECT");
     }
 
     private static JobParameters params(String sourceName) {
@@ -133,6 +143,88 @@ class GenericIngestionJobIntegrationTest {
             .isEqualTo("200.00");
     }
 
+    // ── onError=SKIP ─────────────────────────────────────────────────────────
+
+    private static final Path SKIP_CSV_PATH = Path.of("target", "it-data", "it-skip.csv");
+
+    private List<Map<String, Object>> rejects() {
+        return new JdbcTemplate(dataSource).queryForList("SELECT * FROM GSBATCH_REJECT ORDER BY RECORD_POSITION");
+    }
+
+    private List<String> writtenOrders() {
+        return new JdbcTemplate(dataSource).queryForList("SELECT order_id FROM IT_ORDERS ORDER BY order_id", String.class);
+    }
+
+    @Test
+    void skip_invalidCsvLines_areTracedInReadAndWritePhases() throws Exception {
+        String tooLong = "O-".repeat(20);
+        Files.writeString(SKIP_CSV_PATH, "order_id;amount\nO-1;1.00\nO-2;N/A\n" + tooLong + ";3.00\nO-4;4.00\n");
+
+        JobExecution execution = jobLauncherTestUtils.launchJob(params("it-csv-skip"));
+
+        assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(writtenOrders()).containsExactly("O-1", "O-4");
+
+        List<Map<String, Object>> rejects = rejects();
+        assertThat(rejects).extracting(r -> r.get("PHASE")).containsExactly("READ", "WRITE");
+        // Physical line numbers, header included
+        assertThat(rejects).extracting(r -> ((Number) r.get("RECORD_POSITION")).intValue()).containsExactly(3, 4);
+        assertThat(rejects).allSatisfy(r -> {
+            assertThat(r.get("SOURCE_NAME")).isEqualTo("it-csv-skip");
+            assertThat(((Number) r.get("JOB_EXECUTION_ID")).longValue()).isEqualTo(execution.getId());
+        });
+        // The reason, not the whole line
+        assertThat((String) rejects.get(0).get("ERROR_MESSAGE")).contains("N/A").contains("amount").doesNotContain("O-2");
+    }
+
+    @Test
+    void skip_moreRejectsThanLimit_failsTheJob() throws Exception {
+        Files.writeString(SKIP_CSV_PATH, "order_id;amount\nO-1;a\nO-2;b\nO-3;c\nO-4;4.00\n");
+
+        assertThat(jobLauncherTestUtils.launchJob(params("it-csv-skip")).getStatus()).isEqualTo(BatchStatus.FAILED);
+    }
+
+    @Test
+    void skip_invalidRestItem_isTracedWithASingleCall() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        JobExecution execution = launchRestSkip(calls, 200, "{\"data\":[{\"order_id\":\"R-1\",\"amount\":1.10},"
+                + "{\"order_id\":\"R-2\",\"amount\":\"N/A\"},{\"order_id\":\"R-3\",\"amount\":3.30}]}");
+
+        assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(calls).hasValue(1);
+        assertThat(writtenOrders()).containsExactly("R-1", "R-3");
+        assertThat(rejects()).singleElement()
+                .satisfies(r -> assertThat(((Number) r.get("RECORD_POSITION")).intValue()).isEqualTo(2));
+    }
+
+    @Test
+    void skip_httpFailure_failsTheJobInsteadOfBeingSkipped() throws Exception {
+        JobExecution execution = launchRestSkip(new AtomicInteger(), 404, "{}");
+
+        assertThat(execution.getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(rejects()).isEmpty();
+    }
+
+    private JobExecution launchRestSkip(AtomicInteger calls, int status, String body) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/orders", exchange -> {
+            calls.incrementAndGet();
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(status, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        try {
+            return jobLauncherTestUtils.launchJob(new JobParametersBuilder(params("it-rest-skip"))
+                    .addString("api_url", "http://127.0.0.1:" + server.getAddress().getPort() + "/orders")
+                    .toJobParameters());
+        } finally {
+            server.stop(0);
+        }
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     //  Test context
     // ─────────────────────────────────────────────────────────────────────────
@@ -149,6 +241,7 @@ class GenericIngestionJobIntegrationTest {
                 .generateUniqueName(true)
                 .addScript("classpath:org/springframework/batch/core/schema-h2.sql")
                 .addScript("classpath:sql-it/it-schema.sql")
+                .addScript("classpath:schema/gsbatch-reject.sql")
                 .build();
         }
 
@@ -165,6 +258,11 @@ class GenericIngestionJobIntegrationTest {
         @Bean
         CacheManager cacheManager() {
             return new ConcurrentMapCacheManager("sourceConfigs");
+        }
+
+        @Bean
+        RejectHandler rejectHandler(DataSource dataSource) {
+            return new JdbcRejectHandler(dataSource);
         }
 
         /** Convention writer for sourceName=it-csv-orders. */

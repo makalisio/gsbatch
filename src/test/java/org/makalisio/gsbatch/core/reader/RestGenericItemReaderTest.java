@@ -20,6 +20,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.allOf;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
+import org.makalisio.gsbatch.core.exception.InvalidRecordException;
 import org.makalisio.gsbatch.core.model.ColumnConfig;
 import org.makalisio.gsbatch.core.model.GenericRecord;
 import org.makalisio.gsbatch.core.model.RestConfig;
@@ -395,6 +396,43 @@ class RestGenericItemReaderTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("12,5 EUR")
                 .hasMessageContaining("'amount'");
+    }
+
+    @Test
+    void read_invalidItems_areRejectedAloneWithoutFetchingThePageAgain() throws Exception {
+        RestGenericItemReader reader = reader(sourceConfig("https://api.example.com/orders"), Map.of());
+        // A single expected call: a second one would fail the test
+        server.expect(requestTo("https://api.example.com/orders"))
+                .andRespond(withSuccess("{\"data\":[{\"id\":\"1\",\"amount\":1},{\"id\":\"2\",\"amount\":\"N/A\"},"
+                        + "null,{\"id\":\"4\",\"amount\":4}]}", MediaType.APPLICATION_JSON));
+        ExecutionContext context = new ExecutionContext();
+        reader.open(context);
+
+        assertThat(reader.read().getSourcePosition()).isEqualTo(1L);
+        assertThatThrownBy(reader::read)
+                .isInstanceOfSatisfying(InvalidRecordException.class, e -> assertThat(e.getPosition()).isEqualTo(2L))
+                .hasMessageContaining("N/A");
+        assertThatThrownBy(reader::read).isInstanceOf(InvalidRecordException.class);
+        assertThat(reader.read().getString("id")).isEqualTo("4");
+        assertThat(reader.read()).isNull();
+
+        // Rejected items are consumed: a restart must skip them too
+        reader.update(context);
+        assertThat(context.getInt(RestGenericItemReader.ITEMS_READ_KEY)).isEqualTo(4);
+        server.verify();
+    }
+
+    @Test
+    void open_afterRestart_skipsRejectedItemsWithoutConvertingThem() throws Exception {
+        RestGenericItemReader reader = reader(sourceConfig("https://api.example.com/orders"), Map.of());
+        server.expect(requestTo("https://api.example.com/orders"))
+                .andRespond(withSuccess("{\"data\":[{\"id\":\"1\",\"amount\":\"N/A\"},{\"id\":\"2\",\"amount\":2}]}",
+                        MediaType.APPLICATION_JSON));
+        ExecutionContext context = new ExecutionContext();
+        context.putInt(RestGenericItemReader.ITEMS_READ_KEY, 1);
+        reader.open(context);
+
+        assertThat(reader.read().getString("id")).isEqualTo("2");
     }
 
     // ── Encodage des query params ────────────────────────────────────────────

@@ -23,6 +23,10 @@ import org.makalisio.gsbatch.core.model.WriterConfig;
 import org.makalisio.gsbatch.core.processor.GenericItemProcessorFactory;
 import org.makalisio.gsbatch.core.reader.GenericItemReaderFactory;
 import org.makalisio.gsbatch.core.reader.SqlFileLoader;
+import org.makalisio.gsbatch.core.reject.DataErrorSkipPolicy;
+import org.makalisio.gsbatch.core.reject.LoggingRejectHandler;
+import org.makalisio.gsbatch.core.reject.RejectHandler;
+import org.makalisio.gsbatch.core.reject.RejectSkipListener;
 import org.makalisio.gsbatch.core.tasklet.GenericTasklet;
 import org.makalisio.gsbatch.core.writer.DelegatingItemStreamWriter;
 import org.makalisio.gsbatch.core.writer.GenericItemWriterFactory;
@@ -68,7 +72,9 @@ import java.util.Map;
  *
  * <h2>Writer fault-tolerance</h2>
  * <p>If {@code writer.onError=SKIP} in the YAML, the ingestion step is configured
- * in {@code faultTolerant} mode with a configurable {@code skipLimit}.</p>
+ * in {@code faultTolerant} mode with a configurable {@code skipLimit}. Only data errors are
+ * skipped ({@link DataErrorSkipPolicy}), whatever the phase, and each reject is passed to the
+ * {@link RejectHandler} bean, or logged if there is none.</p>
  *
  * @author Makalisio
  * @since 0.0.1
@@ -228,14 +234,18 @@ public class GenericIngestionJobConfig {
 
                 FaultTolerantStepBuilder<GenericRecord, GenericRecord> ftBuilder =
                         stepBuilder.faultTolerant()
-                                .skip(Exception.class)
-                                .skipLimit(skipLimit);
+                                .skipPolicy(new DataErrorSkipPolicy(skipLimit))
+                                .listener(new RejectSkipListener(sourceName, rejectHandler()));
 
                 return ftBuilder.build();
             }
         }
 
         return stepBuilder.build();
+    }
+
+    private RejectHandler rejectHandler() {
+        return applicationContext.getBeanProvider(RejectHandler.class).getIfAvailable(LoggingRejectHandler::new);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -314,7 +324,23 @@ public class GenericIngestionJobConfig {
 
         log.debug("Creating processor for source: {}", sourceName);
         SourceConfig config = configLoader.load(sourceName);
-        return processorFactory.buildProcessor(config);
+        return keepingSourcePosition(processorFactory.buildProcessor(config));
+    }
+
+    /**
+     * A processor may return a new record: copy the source position to it, so that a reject
+     * in the write phase can still be traced to its line.
+     */
+    private static ItemProcessor<GenericRecord, GenericRecord> keepingSourcePosition(
+            ItemProcessor<GenericRecord, GenericRecord> processor) {
+        return item -> {
+            Long position = item.getSourcePosition();
+            GenericRecord result = processor.process(item);
+            if (result != null && result.getSourcePosition() == null) {
+                result.setSourcePosition(position);
+            }
+            return result;
+        };
     }
 
     /**

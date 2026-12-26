@@ -17,6 +17,7 @@ package org.makalisio.gsbatch.core.reader;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
+import org.makalisio.gsbatch.core.exception.InvalidRecordException;
 import org.makalisio.gsbatch.core.model.ColumnConfig;
 import org.makalisio.gsbatch.core.model.GenericRecord;
 import org.makalisio.gsbatch.core.model.SoapConfig;
@@ -72,6 +73,28 @@ class SoapGenericItemReaderTest {
         assertThat(reader.read().get("tradeId")).isEqualTo(new BigDecimal("12345678901234567.89"));
 
         reader.close();
+    }
+
+    @Test
+    void read_invalidItem_isRejectedAloneInsteadOfFailingTheResponse() throws Exception {
+        String response = ENVELOPE_OPEN
+                + "<soapenv:Body><GetTradesResponse>"
+                + "<trade><tradeId>1.5</tradeId></trade>"
+                + "<trade><tradeId>N/A</tradeId></trade>"
+                + "<trade><tradeId>3.5</tradeId></trade>"
+                + "</GetTradesResponse></soapenv:Body></soapenv:Envelope>";
+        SoapGenericItemReader reader = reader(request -> response, "DECIMAL");
+        ExecutionContext context = new ExecutionContext();
+        reader.open(context);
+
+        assertThat(reader.read().get("tradeId")).isEqualTo(new BigDecimal("1.5"));
+        assertThatThrownBy(reader::read)
+                .isInstanceOfSatisfying(InvalidRecordException.class, e -> assertThat(e.getPosition()).isEqualTo(2L));
+        assertThat(reader.read().get("tradeId")).isEqualTo(new BigDecimal("3.5"));
+        assertThat(reader.read()).isNull();
+
+        reader.update(context);
+        assertThat(context.getInt(SoapGenericItemReader.ITEMS_READ_KEY)).isEqualTo(3);
     }
 
     // ── SOAP Fault ───────────────────────────────────────────────────────────

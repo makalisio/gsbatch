@@ -13,6 +13,8 @@ Stack: Java 21 · Spring Boot 4.2.x · Spring Batch 6
 > - **SQL**: a declared column that the query does not return fails the read; `required` and `defaultValue` are applied.
 > - **`BOOLEAN`** (REST, SOAP, CSV): only `true` and `false` are accepted. Any other value (`Y`, `1`) used to become `false`.
 
+> **`onError: SKIP` now skips data errors only.** Breaking change: a technical failure, or any other exception from a processor or a writer, fails the job. To reject a record, throw `InvalidRecordException`. See [With SQL Writer](#with-sql-writer).
+
 
 > Documentation available in: [Français](README-fr.md) · **English**
 
@@ -345,6 +347,25 @@ writer:
   onError: SKIP
   skipLimit: 10
 ```
+
+#### Rejected records (`onError: SKIP`)
+
+Only **data errors** are skipped, when reading, processing and writing: value that cannot be converted, missing required field, unreadable CSV line, constraint or column size violation. An HTTP failure, an unavailable database, an SQL or YAML mistake fail the job. Beyond `skipLimit` rejects, the job fails.
+
+A Java processor or writer rejects a record by throwing `InvalidRecordException` (or a subclass).
+
+Each reject is passed to the `RejectHandler` bean, with the source, execution, phase, position (line number for a CSV file) and error. Without a bean, it is logged. To store rejects in a table:
+
+```java
+@Bean
+RejectHandler rejectHandler(DataSource dataSource) {
+    return new JdbcRejectHandler(dataSource);   // GSBATCH_REJECT table
+}
+```
+
+- Create the table first with `schema/gsbatch-reject-oracle.sql` or `schema/gsbatch-reject.sql` (standard SQL), both in the JAR.
+- Use the database of the step's transaction manager: rejects are then committed with their chunk. If the job fails, the rejects of the last chunk, rolled back, are not stored.
+- The record content is neither stored nor logged, but the error message may quote the invalid value: restrict access to the table.
 
 ---
 

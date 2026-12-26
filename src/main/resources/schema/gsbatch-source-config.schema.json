@@ -420,13 +420,14 @@
         "onError": {
           "type": "string",
           "enum": ["FAIL", "SKIP"],
-          "default": "FAIL"
+          "default": "FAIL",
+          "description": "SKIP: a record with invalid data is skipped and passed to the RejectHandler, in the read, process and write phases. Technical errors (HTTP, database, configuration) always fail the job."
         },
         "skipLimit": {
           "type": "integer",
           "minimum": 1,
           "default": 10,
-          "description": "Used only when onError=SKIP."
+          "description": "Used only when onError=SKIP. Maximum number of rejects, all phases included, before the job fails."
         }
       },
       "allOf": [

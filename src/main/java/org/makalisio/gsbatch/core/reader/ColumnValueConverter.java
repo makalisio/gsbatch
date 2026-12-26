@@ -17,6 +17,7 @@ package org.makalisio.gsbatch.core.reader;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.makalisio.gsbatch.core.exception.InvalidRecordException;
 import org.makalisio.gsbatch.core.model.ColumnConfig;
 
 import java.math.BigDecimal;
@@ -63,7 +64,7 @@ public class ColumnValueConverter {
      *               enforced by {@code SourceConfig.validate()} for REST/SOAP sources)
      * @return the converted value, or the original {@code value} unchanged if the
      *         type is unrecognized
-     * @throws IllegalStateException if the value cannot be converted to the column type
+     * @throws InvalidRecordException if the value cannot be converted to the column type
      */
     public Object convert(Object value, ColumnConfig column) {
         return convert(value, column, false);
@@ -99,7 +100,7 @@ public class ColumnValueConverter {
             // number travel the pipeline as a String and be written (or rejected) far
             // from its cause. Spring Batch surfaces this as a read error (job failure,
             // or a skip when the step is fault tolerant).
-            throw new IllegalStateException(String.format(
+            throw new InvalidRecordException(String.format(
                     "Cannot convert value '%s' to type %s for column '%s'%s: %s",
                     value, type, column.getName(),
                     column.getFormat() != null && !column.getFormat().isBlank()
@@ -120,7 +121,7 @@ public class ColumnValueConverter {
      * @param value  the raw extracted value, possibly {@code null}
      * @param column the column configuration
      * @return the value to convert (possibly the default), or {@code null} if missing and optional
-     * @throws IllegalStateException if the column is required and no value or default is available
+     * @throws InvalidRecordException if the column is required and no value or default is available
      */
     public Object applyMissingValueRules(Object value, ColumnConfig column) {
         boolean missing = value == null || (value instanceof String str && str.isBlank());
@@ -131,7 +132,7 @@ public class ColumnValueConverter {
             return column.getDefaultValue();
         }
         if (column.isRequired()) {
-            throw new IllegalStateException(
+            throw new InvalidRecordException(
                     "Required column '" + column.getName() + "' is missing or empty and has no defaultValue");
         }
         return value == null ? null : value;

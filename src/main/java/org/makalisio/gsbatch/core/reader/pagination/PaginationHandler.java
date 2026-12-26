@@ -16,7 +16,6 @@
 package org.makalisio.gsbatch.core.reader.pagination;
 
 import com.jayway.jsonpath.Configuration;
-import org.makalisio.gsbatch.core.model.GenericRecord;
 import org.makalisio.gsbatch.core.model.PaginationStrategy;
 import org.makalisio.gsbatch.core.model.RestConfig;
 
@@ -49,11 +48,11 @@ public interface PaginationHandler {
      * Called once a page has been fetched, so the handler can update its
      * internal state and decide whether more pages remain.
      *
-     * @param items        the records extracted from this page (never null, may be empty)
+     * @param items        the raw items of this page, valid or not (never null, may be empty)
      * @param jsonResponse the raw JSON response body, for strategies that need
      *                     to inspect it directly (e.g. CURSOR extracting the next cursor)
      */
-    void onPageFetched(List<GenericRecord> items, String jsonResponse);
+    void onPageFetched(List<?> items, String jsonResponse);
 
     /**
      * @return {@code true} if there are no more pages to fetch
