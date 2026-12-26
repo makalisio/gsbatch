@@ -33,7 +33,7 @@ Stack : Java 21 · Spring Boot 4.2.x · Spring Batch 6
    - [REST](#43-rest)
    - [SOAP](#44-soap)
 5. [Implémenter une nouvelle source (guide backoffice)](#5-implémenter-une-nouvelle-source-guide-backoffice)
-6. [Bonnes pratiques Spring Batch 5](#6-bonnes-pratiques-spring-batch-5)
+6. [Bonnes pratiques Spring Batch 6](#6-bonnes-pratiques-spring-batch-6)
 7. [Tests](#7-tests)
 8. [Opérations](#8-opérations)
 9. [Diagnostic des erreurs courantes](#9-diagnostic-des-erreurs-courantes)
@@ -46,11 +46,11 @@ Stack : Java 21 · Spring Boot 4.2.x · Spring Batch 6
 gsbatch est une **bibliothèque** (JAR, non exécutable) qui fournit un framework générique d'ingestion de données piloté par configuration. Les applications consommatrices (ex : backoffice) dépendent de ce JAR et apportent :
 
 - leurs fichiers de configuration YAML (`classpath:ingestion/{sourceName}.yml`)
-- leurs beans métier (`{sourceName}Writer`, `{sourceName}Processor`)
+- leurs fichiers SQL d'écriture, ou leurs beans métier (`{sourceName}Writer`, `{sourceName}Processor`)
 
 ### Principe fondamental
 
-> Un seul job générique, paramétré par `sourceName`. Zéro code Java à écrire pour ajouter une nouvelle source.
+> Un seul job générique, paramétré par `sourceName`. Un flux simple s'ajoute avec un YAML et un fichier SQL, sans code Java.
 
 Le framework fournit :
 
@@ -64,6 +64,13 @@ Le framework ne contient pas :
 - Logique métier
 - Writers ou Processors concrets
 - Fichiers YAML spécifiques à une application
+
+### Limites actuelles
+
+- **Pas de writer fichier natif** : pour produire un fichier, écrire un writer Java. Les writers natifs exécutent du SQL.
+- **REST** : l'authentification `OAUTH2_CLIENT_CREDENTIALS` et la pagination `LINK_HEADER` sont reconnues dans le YAML, mais pas encore implémentées : le job échoue si elles sont utilisées.
+- **Pas de transaction XA** : voir [Écrire dans une base secondaire](#écrire-dans-une-base-secondaire).
+- **CSV** : pas de séparateur de milliers.
 
 ---
 
@@ -83,61 +90,16 @@ JobParameters (sourceName, ...)
 
 ### Composants principaux
 
-#### Job générique
+#### Job, steps et beans
 
-```java
-@Bean
-public Job genericIngestionJob(JobRepository jobRepository, Step genericIngestionStep) {
-    return new JobBuilder("genericIngestionJob", jobRepository)
-            .start(genericIngestionStep)
-            .build();
-}
-```
+Définis dans `GenericIngestionJobConfig` :
 
-#### Step générique
-
-```java
-@Bean
-public Step genericIngestionStep(
-        JobRepository jobRepository,
-        PlatformTransactionManager transactionManager,
-        ItemReader<GenericRecord> genericIngestionReader,
-        ItemProcessor<GenericRecord, GenericRecord> genericIngestionProcessor,
-        ItemWriter<GenericRecord> genericIngestionWriter,
-        @Value("#{jobParameters['sourceName']}") String sourceName) {
-
-    SourceConfig config = configLoader.load(sourceName);
-
-    return new StepBuilder("genericIngestionStep-" + sourceName, jobRepository)
-            .<GenericRecord, GenericRecord>chunk(config.getChunkSize(), transactionManager)
-            .reader(genericIngestionReader)
-            .processor(genericIngestionProcessor)
-            .writer(genericIngestionWriter)
-            .build();
-}
-```
-
-#### Beans StepScope
-
-```java
-@Bean @StepScope
-public ItemReader<GenericRecord> genericIngestionReader(
-        @Value("#{jobParameters['sourceName']}") String sourceName) {
-    return readerFactory.buildReader(configLoader.load(sourceName));
-}
-
-@Bean @StepScope
-public ItemProcessor<GenericRecord, GenericRecord> genericIngestionProcessor(
-        @Value("#{jobParameters['sourceName']}") String sourceName) {
-    return processorFactory.buildProcessor(configLoader.load(sourceName));
-}
-
-@Bean @StepScope
-public ItemWriter<GenericRecord> genericIngestionWriter(
-        @Value("#{jobParameters['sourceName']}") String sourceName) {
-    return writerFactory.buildWriter(configLoader.load(sourceName));
-}
-```
+| Bean | Scope | Rôle |
+|------|-------|------|
+| `genericIngestionJob` | singleton | Enchaîne les 3 steps ci-dessus |
+| `genericPreprocessingStep`, `genericPostprocessingStep` | `@JobScope` | `GenericTasklet`, sans effet si `enabled=false` |
+| `genericIngestionStep` | `@JobScope` | Lit, traite et écrit par chunks de `chunkSize` |
+| `genericIngestionReader`, `genericIngestionProcessor`, `genericIngestionWriter` | `@StepScope` | Créés par les factories, à partir du YAML de `sourceName` |
 
 #### YamlSourceConfigLoader
 
@@ -185,8 +147,8 @@ Racine du fichier YAML. Champs communs à tous les types :
 | `chunkSize` | int | Taille des chunks Spring Batch |
 | `columns` | List\<ColumnConfig\> | Définition des colonnes |
 | `writer` | WriterConfig | Configuration du writer (optionnel) |
-| `preprocessing` | TaskletConfig | Pre-processing (optionnel) |
-| `postprocessing` | TaskletConfig | Post-processing (optionnel) |
+| `preprocessing` | StepConfig | Pre-processing (optionnel) |
+| `postprocessing` | StepConfig | Post-processing (optionnel) |
 
 #### ColumnConfig
 
@@ -222,22 +184,24 @@ Le processor est toujours **optionnel**.
 
 Résolution dans l'ordre :
 
-1. `writer.type=SQL` → `SqlGenericItemWriter` (charge le fichier SQL, lie jobParameters + champs du record)
+1. `writer.type=SQL` → `SqlGenericItemWriter` (charge le fichier SQL, lie les champs du record ; les `jobParameters` ne sont **pas** liés)
 2. `writer.type=JAVA` → recherche `writer.beanName`
-3. Aucune config writer → recherche `{sourceName}Writer` (convention, **obligatoire**)
+3. Aucune config writer → recherche `{sourceName}Writer` (convention, le job échoue si le bean est absent)
 
 #### GenericTasklet (pre/post processing)
 
 - `type=SQL` → charge un fichier SQL, lie `jobParameters`, exécute
-- `type=JAVA` → recherche `{sourceName}PreprocessingTasklet` / `{sourceName}PostprocessingTasklet`
+- `type=JAVA` → exécute le bean `beanName` (obligatoire), qui implémente `Tasklet`
 - `enabled=false` ou absent → no-op
 
 ### Résolution des variables
 
-Les deux mécanismes s'appliquent aux URLs, SQL et templates de requête :
+Dans les URLs, en-têtes, paramètres, corps de requête et identifiants REST/SOAP :
 
 - **Bind variables** `:paramName` → résolu depuis `jobParameters`
 - **Variables d'environnement** `${VAR_NAME}` → résolu depuis `System.getenv()`
+
+Dans les fichiers SQL, seules les bind variables sont résolues, en paramètres JDBC : depuis `jobParameters` pour un reader ou un pre/post processing, depuis les champs du record pour un writer. Dans un template SOAP, elles sont résolues depuis `soap.requestParams`.
 
 ### Chargement des fichiers SQL
 
@@ -268,7 +232,11 @@ dépendance gsbatch sur le disque) :
 # yaml-language-server: $schema=../../chemin/vers/gsbatch-source-config.schema.json
 name: trades
 type: CSV
-...
+path: "data/trades.csv"
+
+columns:
+  - name: trade_id
+    type: STRING
 ```
 
 Vous pouvez aussi mapper le motif une seule fois pour tout le projet, dans
@@ -292,6 +260,7 @@ de fichiers `ingestion/*.yml`.
 name: trades
 type: CSV
 chunkSize: 500
+path: "data/trades.csv"
 
 columns:
   - name: trade_id
@@ -314,6 +283,11 @@ n'a besoin d'être modifié) :
 configVersion: 1
 name: trades
 type: CSV
+path: "data/trades.csv"
+
+columns:
+  - name: trade_id
+    type: STRING
 ```
 
 Ceci permet de rejeter un futur changement cassant du format YAML avec un
@@ -327,15 +301,18 @@ fond d'un reader.
 name: trades
 type: CSV
 chunkSize: 500
+path: "data/trades.csv"
 
 preprocessing:
   enabled: true
   type: SQL
-  sqlFile: classpath:sql/trades_pre.sql
+  sqlDirectory: classpath:sql
+  sqlFile: trades_pre.sql
 
 postprocessing:
   enabled: true
-  type: JAVA   # recherche le bean 'tradesPostprocessingTasklet'
+  type: JAVA
+  beanName: tradesPostprocessor   # bean implémentant Tasklet
 
 columns:
   - name: trade_id
@@ -367,9 +344,16 @@ writer:
 ```yaml
 writer:
   type: SQL
-  sqlFile: classpath:sql/insert_trades.sql
+  sqlDirectory: classpath:sql
+  sqlFile: insert_trades.sql
   onError: SKIP
   skipLimit: 10
+```
+
+Le fichier SQL contient une seule instruction, dont les variables portent le nom des champs du record :
+
+```sql
+INSERT INTO TRADES (trade_id, amount) VALUES (:trade_id, :amount)
 ```
 
 #### Lignes rejetées (`onError: SKIP`)
@@ -435,7 +419,8 @@ columns:
 name: orders
 type: SQL
 chunkSize: 1000
-query: "SELECT order_id, customer_id, amount FROM orders WHERE status = 'NEW'"
+sqlDirectory: /opt/batch/sql
+sqlFile: orders_new.sql
 
 columns:
   - name: order_id
@@ -444,6 +429,14 @@ columns:
     type: STRING
   - name: amount
     type: DECIMAL
+```
+
+```sql
+-- orders_new.sql
+SELECT order_id, customer_id, amount
+FROM   ORDERS
+WHERE  status = :status          -- jobParameter 'status'
+ORDER  BY order_id
 ```
 
 **Colonnes déclarées** : si `columns` est renseigné, chaque colonne doit être renvoyée par la requête, sinon la lecture échoue. Les valeurs gardent leur type JDBC ; `required` et `defaultValue` s'appliquent aux valeurs `NULL` ou vides.
@@ -585,7 +578,6 @@ pagination:
   strategy:   CURSOR
   cursorParam: cursor
   cursorPath:  $.meta.nextCursor
-  pageSize:    100
 ```
 
 Arrêt : `nextCursor` null ou absent.
@@ -607,10 +599,13 @@ Arrêt : `nextCursor` null ou absent.
 ```yaml
 columns:
   - name: order_id
+    type: STRING
     jsonPath: $.orderId           # JSON key = 'orderId'
   - name: customer_id
+    type: STRING
     jsonPath: $.customer.id       # extraction imbriquée
   - name: currency
+    type: STRING
     # pas de jsonPath → JSON key = 'currency'
 ```
 
@@ -651,20 +646,23 @@ soap:
   soapVersion: "1.1"             # 1.1 ou 1.2
 
   requestTemplate: |
-    <soapenv:Envelope xmlns:soapenv="...">
+    <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
       <soapenv:Body>
         <getTrades>
-          <date>:process_date</date>
+          <date>:tradeDate</date>
         </getTrades>
       </soapenv:Body>
     </soapenv:Envelope>
+
+  requestParams:
+    tradeDate: :process_date     # jobParameter 'process_date'
 
   auth:
     type: BASIC                  # NONE | BASIC | WS_SECURITY | CUSTOM_HEADER
     username: ${SOAP_USER}
     password: ${SOAP_PASS}
 
-  dataXPath: "//trade"
+  dataPath: "//trade"            # XPath
 
 columns:
   - name: trade_id
@@ -685,7 +683,7 @@ Aucune modification dans gsbatch n'est nécessaire pour ajouter une source.
 
 1. Créer `src/main/resources/ingestion/{source}.yml`
 2. Créer le fichier de données si applicable (CSV, etc.)
-3. Créer le writer `@Component("{source}Writer")` — **obligatoire**
+3. Déclarer un writer SQL (`writer.type: SQL`), **ou** créer un writer Java `@Component("{source}Writer")`
 4. Créer le processor `@Component("{source}Processor")` — optionnel
 5. Tester avec `sourceName={source}`
 
@@ -699,7 +697,7 @@ public class TradesProcessor implements ItemProcessor<GenericRecord, GenericReco
     public GenericRecord process(GenericRecord item) throws Exception {
         String tradeId = item.getString("tradeId");
         if (tradeId == null || tradeId.isBlank()) {
-            return null;   // null = skip l'enregistrement
+            return null;   // null = enregistrement filtré, sans rejet tracé
         }
         // Enrichissement
         if ("EUR".equals(item.getString("currency"))) {
@@ -712,7 +710,9 @@ public class TradesProcessor implements ItemProcessor<GenericRecord, GenericReco
 
 Convention : `{sourceName}Processor` (ex : `tradesProcessor` pour source `trades`).
 
-### Writer métier (obligatoire)
+### Writer métier (si le writer SQL ne suffit pas)
+
+Pour insérer ou mettre à jour une table, préférer le [writer SQL](#avec-writer-sql), sans code Java.
 
 ```java
 @Component("tradesWriter")
@@ -752,17 +752,19 @@ Pour ajouter un nouveau type (ex. `JSON`, `XML`) :
 
 ---
 
-## 6. Bonnes pratiques Spring Batch 5
+## 6. Bonnes pratiques Spring Batch 6
 
 ### API chunk
 
 ```java
-// Correct (Spring Batch 5)
-.chunk(chunkSize, transactionManager)
+// Spring Batch 6
+.chunk(chunkSize).transactionManager(transactionManager)
 
-// Deprecated (Spring Batch 4)
-.chunk(chunkSize)
+// Dépréciée depuis la 6.0, supprimée en 7.0
+.chunk(chunkSize, transactionManager)
 ```
+
+gsbatch utilise encore la forme dépréciée en interne : elle devra être migrée avant Spring Batch 7.
 
 ### StepScope et proxys CGLIB
 
@@ -772,7 +774,7 @@ Spring crée des proxys CGLIB pour les beans `@StepScope`. Le Step reçoit le pr
 // Correct : injecter le proxy, Spring Batch l'utilisera au bon moment
 @Bean
 public Step step(ItemReader<GenericRecord> reader) {
-    return stepBuilder.chunk(100, tm)
+    return stepBuilder.<GenericRecord, GenericRecord>chunk(100).transactionManager(tm)
         .reader(reader)   // proxy transmis, resolution tardive
         .build();
 }
@@ -807,51 +809,25 @@ Les readers, processors et writers doivent être `@StepScope` pour activer la r�
 
 ## 7. Tests
 
-Stack : JUnit 5 · Mockito 5 · AssertJ — tests unitaires purs, sans contexte Spring.
+Stack : JUnit 5 · Mockito 5 · AssertJ. Surtout des tests unitaires, sans contexte Spring.
 
 ```bash
-# Lancer les tests
-mvn test
-
-# Résultat actuel
-Tests run: 336, Failures: 0, Errors: 0, Skipped: 0
+mvn test                          # tous les tests
+mvn clean verify -P coverage      # avec la couverture : target/site/jacoco/index.html
 ```
 
-### Suite de tests
+Le workflow `ci` les lance sur chaque pull request. Le nombre de tests et la couverture ne sont pas recopiés ici : ils y seraient vite faux.
 
-| Classe de test | Tests | Composant couvert |
-|----------------|-------|-------------------|
-| `GenericRecordTest` | 23 | Conteneur de données, conversions de types |
-| `SourceConfigTest` | 26 | Validation YAML (CSV, SQL, REST, SOAP, chunkSize) |
-| `WriterConfigTest` | 14 | Validation writer (type, onError, skipLimit) |
-| `StepConfigTest` | 11 | Validation pre/post processing |
-| `ColumnConfigTest` | 6 | Validation colonne |
-| `SqlFileLoaderTest` | 17 | Chargement SQL, bind vars, commentaires, cast PG `::` |
-| `YamlSourceConfigLoaderTest` | 8 | Chargement YAML, protection path traversal |
-| `GenericItemReaderFactoryTest` | 12 | Dispatch CSV/SQL/REST/SOAP, types inconnus |
-| `GenericItemProcessorFactoryTest` | 7 | Pass-through, bean custom, nommage camelCase |
-| `GenericItemWriterFactoryTest` | 10 | SQL/JAVA déclaratif, convention bean, camelCase |
-| `SqlGenericItemWriterTest` | 4 | Écriture batch, chunk vide |
-| `GenericTaskletTest` | 8 | Disabled, SQL, JAVA, type inconnu |
+| Tests | Ce qu'ils couvrent |
+|-------|--------------------|
+| `GenericIngestionJobIntegrationTest` | Job complet sur H2 : CSV et REST, writer Java et SQL, rejets, base secondaire |
+| `reader/*` | Lecteurs CSV (fichiers réels), SQL (H2), REST (serveur HTTP simulé) et SOAP (client simulé), pagination, reprise |
+| `transaction/*` | Écritures sur deux bases H2 |
+| `reject/*`, `writer/*`, `tasklet/*`, `processor/*` | Rejets, écriture, pre/post processing, résolution des beans |
+| `model/*`, `config/*` | Validation de la configuration, conversions |
+| `SourceConfigSchemaTest` | Schéma JSON, et tous les exemples YAML de cette documentation |
 
-### Couverture de code
-
-Généré avec : `mvn clean verify -P coverage` → `target/site/jacoco/index.html`
-
-| Package | Lignes | Couverture |
-|---------|--------|------------|
-| `processor` | 35/35 | **100 %** |
-| `tasklet` | 62/64 | **97 %** |
-| `writer` | 90/94 | **96 %** |
-| `config` | 35/52 | 67 % |
-| `model` | 199/329 | 60 % |
-| `exception` | 2/4 | 50 % |
-| `reader` | 120/804 | 15 % |
-| `job` | 0/64 | 0 % |
-| **Total** | **543/1 446** | **38 %** |
-
-**`reader` (15 %) :** les builders CSV/SQL/REST/SOAP et les readers HTTP nécessiteraient un vrai filesystem, une base de données ou un serveur HTTP mock — tests d'intégration à prévoir.
-**`job` (0 %) :** `GenericIngestionJobConfig` requiert un contexte Spring Batch complet (`@SpringBatchTest` + H2) — tests d'intégration à prévoir.
+Non couvert : aucune base Oracle réelle. Tester les fichiers SQL et `gsbatch-reject-oracle.sql` sur un environnement Oracle.
 
 ---
 
@@ -901,7 +877,7 @@ taguées avec `source` (le nom de la source) et `component` (`rest-reader`, `soa
 | `gsbatch.reader.pages` | counter | Pages récupérées (profondeur de pagination REST) |
 | `gsbatch.reader.calls` | timer | Temps d'horloge d'un appel HTTP/SOAP (retries inclus) |
 | `gsbatch.writer.items` | counter | Lignes écrites |
-| `gsbatch.errors` | counter | Erreurs, taguées en plus avec `error` (ex. `http_call`, `json_extraction`, `soap_fault`, `batch_update`) |
+| `gsbatch.errors` | counter | Erreurs, taguées en plus avec `error` (ex. `http_call`, `json_extraction`, `soap_call`, `xml_extraction`, `soap_fault`, `invalid_record`, `batch_update`) |
 | `gsbatch.retry.attempts` | counter | Tentatives de retry (hors tentative initiale) |
 
 gsbatch ne nécessite jamais que Micrometer/Actuator soit configuré : si l'application Spring Boot
@@ -925,7 +901,8 @@ management:
 - [ ] Niveau de log positionné à INFO
 - [ ] Variables d'environnement de secrets définies
 - [ ] Fichiers YAML de configuration validés
-- [ ] Writers implémentés pour toutes les sources
+- [ ] Writer SQL ou Java défini pour chaque source (vérifiable avec `SourceResolutionDiagnostics`)
+- [ ] Destination des rejets choisie si `onError: SKIP`
 - [ ] Plan de rollback défini
 
 ---
@@ -989,22 +966,22 @@ public class GsbatchEndpoint {
 **Cause :** Bean `@StepScope` appelé avec `null` au lieu d'injecter le proxy.
 **Solution :** Injecter le proxy Spring, ne pas l'appeler directement.
 
-### `No writer bean found` / `IllegalStateException: Writer bean required`
+### `No writer found for source '...'`
 
 **Cause :** Writer métier manquant dans l'application consommatrice.
-**Solution :** Créer `@Component("{sourceName}Writer")`.
+**Solution :** Ajouter une section `writer` au YAML, ou créer `@Component("{sourceName}Writer")`.
 
-### `Configuration file not found`
+### `No ingestion configuration found for source '...'`
 
 **Cause :** Fichier YAML absent ou mal nommé.
 **Solution :** Vérifier `classpath:ingestion/{sourceName}.yml`.
 
-### `Environment variable not found: ${API_KEY_ORDERS}`
+### `Environment variable not found [...]: ${API_KEY_ORDERS}`
 
 **Cause :** Variable d'environnement non définie avant le lancement.
 **Solution :** `export API_KEY_ORDERS=your_key_here` avant de démarrer le job.
 
-### `Bind variable not found: ':status'`
+### `Bind variable not found in jobParameters` / `Missing bound parameter`
 
 **Cause :** Job parameter non fourni en ligne de commande.
 **Solution :** Ajouter `status=NEW` aux paramètres du job.
@@ -1013,9 +990,24 @@ public class GsbatchEndpoint {
 
 **Cause :** Le JsonPath ne correspond pas à la structure JSON réelle.
 **Solution :**
-1. Activer les logs DEBUG pour afficher la réponse brute
-2. Tester le JsonPath sur https://jsonpath.com
+1. Appeler l'API avec `curl` ou Postman pour voir la réponse brute (gsbatch ne la logge pas)
+2. Tester le JsonPath sur cette réponse
 3. Ajuster `dataPath` pour correspondre à la structure réelle
+
+### `Cannot convert value '...' to type ...`
+
+**Cause :** La valeur ne correspond pas au `type` de la colonne.
+**Solution :** Corriger le `type`, le `format` d'une date ou `decimalSeparator` (CSV). Pour ignorer et tracer ces lignes : `writer.onError: SKIP`.
+
+### `cannot read column '...' (is it returned by the SQL query?)`
+
+**Cause :** Une colonne déclarée dans le YAML n'est pas renvoyée par la requête.
+**Solution :** Aligner `columns` et le `SELECT` (nom ou alias).
+
+### `... would not be transactional`
+
+**Cause :** Une base secondaire sans `transactionManagerBean`, ou avec celui d'une autre base.
+**Solution :** Voir [Écrire dans une base secondaire](#écrire-dans-une-base-secondaire).
 
 ### HTTP 401 Unauthorized
 
@@ -1028,16 +1020,12 @@ public class GsbatchEndpoint {
 **Solution :**
 
 ```yaml
-pagination:
-  pageSize: 50         # réduit depuis 100
-retry:
-  retryDelay: 5000     # augmenté depuis 2000ms
+rest:
+  pagination:
+    pageSize: 50         # réduit depuis 100
+  retry:
+    retryDelay: 5000     # augmenté depuis 2000ms
 ```
-
-### Chunk size ignoré
-
-**Cause :** Valeur codée en dur au lieu d'être lue depuis le YAML.
-**Solution :** `config.getChunkSize()` dans le step builder.
 
 ---
 
@@ -1045,13 +1033,15 @@ retry:
 
 ### Court terme
 
-- Skip / Retry policies configurables dans le YAML
+- Enregistrements typés en option (`targetClass`, [#19](https://github.com/makalisio/gsbatch/issues/19))
 - Validation des job parameters au démarrage
 - Listeners pour le monitoring (read count, write count, durée)
 
 ### Moyen terme
 
 - Support lecture JSON et XML natifs
+- Writer fichier natif
+- Passage à l'API chunk de Spring Batch 6 (l'actuelle est supprimée en 7.0)
 - Partitioning pour la parallélisation
 - Support OAuth2 client credentials (REST)
 - Support LINK_HEADER pagination (REST)
@@ -1070,7 +1060,3 @@ Ce projet est distribué sous la licence **Apache License, Version 2.0**.
 Voir le fichier [LICENSE](LICENSE) pour le texte complet.
 
 Copyright 2026 Makalisio Contributors
-
----
-
-*Documentation consolidée — dernière mise à jour : 1er mars 2026*

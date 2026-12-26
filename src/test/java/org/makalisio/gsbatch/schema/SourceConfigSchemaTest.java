@@ -25,8 +25,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.makalisio.gsbatch.core.model.SourceConfig;
+import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.Constructor;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -34,10 +38,16 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 /**
  * Locks the gsbatch-source-config.schema.json JSON Schema in sync with both
@@ -79,6 +89,49 @@ class SourceConfigSchemaTest {
         Path dir = Paths.get(SourceConfigSchemaTest.class.getClassLoader()
                 .getResource("ingestion").toURI());
         return Files.list(dir).filter(p -> p.toString().endsWith(".yml"));
+    }
+
+    // ── README examples must work as written ─────────────────────────────────
+
+    private static final Pattern YAML_BLOCK = Pattern.compile("```yaml\\n(.*?)```", Pattern.DOTALL);
+    private static final Set<String> STEP_SECTIONS = Set.of("writer", "preprocessing", "postprocessing");
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("readmeExamples")
+    @DisplayName("README YAML examples satisfy the schema and SourceConfig.validate()")
+    void readmeExample_isValid(String location, Map<String, Object> source) {
+        assertThat(schema.validate(JSON.valueToTree(source))).as(location).isEmpty();
+
+        SourceConfig config = new Yaml(new Constructor(SourceConfig.class, new LoaderOptions()))
+                .load(YAML.dump(source));
+        config.setName("example");
+        assertThatCode(config::validate).as(location).doesNotThrowAnyException();
+    }
+
+    /** Complete sources, and writer / pre / post-processing sections added to a minimal source. */
+    static Stream<Arguments> readmeExamples() throws IOException {
+        List<Arguments> examples = new ArrayList<>();
+        for (String readme : List.of("README-fr.md", "README-en.md")) {
+            String text = Files.readString(Path.of(readme)).replace("\r\n", "\n");
+            Matcher matcher = YAML_BLOCK.matcher(text);
+            int found = 0;
+            while (matcher.find()) {
+                Map<String, Object> block = YAML.load(matcher.group(1));
+                if (!block.containsKey("type")) {
+                    if (!STEP_SECTIONS.containsAll(block.keySet())) {
+                        continue;   // fragment of a REST source, or application.yml
+                    }
+                    block.put("type", "CSV");
+                    block.put("path", "data.csv");
+                    block.put("columns", List.of(Map.of("name", "id")));
+                }
+                long line = text.substring(0, matcher.start()).lines().count() + 1;
+                examples.add(Arguments.of(readme + ":" + line, block));
+                found++;
+            }
+            assertThat(found).as("examples found in %s", readme).isGreaterThanOrEqualTo(10);
+        }
+        return examples.stream();
     }
 
     // ── Regression guards: the schema must keep rejecting invalid configs ───
