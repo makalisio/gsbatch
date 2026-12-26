@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.Configuration;
 import com.jayway.jsonpath.JsonPath;
 import com.jayway.jsonpath.Option;
+import com.jayway.jsonpath.PathNotFoundException;
 import com.jayway.jsonpath.spi.json.JacksonJsonProvider;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -71,6 +72,7 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
     private PaginationHandler paginationHandler;
     private Integer totalItems = null;
     private int itemsRead = 0;
+    private boolean firstPage = true;
 
     /**
      * ExecutionContext key holding how many items were handed to the step. Persisted on
@@ -161,6 +163,7 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
         // Fresh pagination state for this execution
         paginationHandler = PaginationHandler.forStrategy(restConfig, jsonPathConfig);
         itemsRead = 0;
+        firstPage = true;
         buffer.clear();
 
         // Restart: a previous execution already committed this many items. Pages are
@@ -300,6 +303,7 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
 
         // Extract items array from JSON
         List<?> jsonItems = extractItems(jsonResponse);
+        firstPage = false;
         log.debug("Extracted {} items from JSON", jsonItems.size());
 
         buffer.addAll(jsonItems);
@@ -313,6 +317,12 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
                     .read(restConfig.getDataPath());
 
             if (extracted == null) {
+                // On the first page, a path that does not exist is a wrong dataPath or an error
+                // body sent with a 200: ending here would report a successful run with no data.
+                // An explicit null, or a path missing from a later page, still means "no items".
+                if (firstPage && !dataPathExists(jsonResponse)) {
+                    throw new IllegalStateException("path not found in the first response");
+                }
                 log.warn("JsonPath '{}' returned null", restConfig.getDataPath());
                 return Collections.emptyList();
             }
@@ -323,18 +333,28 @@ public class RestGenericItemReader implements ItemStreamReader<GenericRecord> {
                 // Single item wrapped in object - wrap it in a list
                 return List.of(extracted);
             } else {
-                log.warn("Unexpected type from JsonPath: {}", extracted.getClass());
-                return Collections.emptyList();
+                throw new IllegalStateException("expected an array or an object, got "
+                        + extracted.getClass().getSimpleName());
             }
         } catch (Exception e) {
-            // A parsing failure here means the response body itself is broken
-            // (invalid JSON, unexpected schema) - not that pagination is exhausted.
+            // A failure here means the response body is broken (invalid JSON) or does not
+            // match dataPath - not that pagination is exhausted.
             // Returning an empty list would be indistinguishable from a legitimate
             // last page and would silently truncate the ingestion.
             metrics.error("json_extraction");
             throw new IllegalStateException(String.format(
                     "Failed to extract items from JSON response using path '%s' for source '%s': %s",
                     restConfig.getDataPath(), sourceConfig.getName(), e.getMessage()), e);
+        }
+    }
+
+    /** Whether {@code dataPath} exists in the response, even with a {@code null} value. */
+    private boolean dataPathExists(String jsonResponse) {
+        try {
+            JsonPath.using(jsonPathConfig.setOptions()).parse(jsonResponse).read(restConfig.getDataPath());
+            return true;
+        } catch (PathNotFoundException e) {
+            return false;
         }
     }
 

@@ -256,6 +256,58 @@ class RestGenericItemReaderTest {
         assertThat(reader.read()).isNull();
     }
 
+    // ── dataPath that does not match the response ─────────────────────────────
+
+    private RestGenericItemReader openedReader(String response) {
+        RestGenericItemReader reader = reader(sourceConfig("https://api.example.com/orders"), Map.of());
+        server.expect(requestTo("https://api.example.com/orders"))
+                .andRespond(withSuccess(response, MediaType.APPLICATION_JSON));
+        reader.open(new ExecutionContext());
+        return reader;
+    }
+
+    @Test
+    void read_dataPathMissingFromFirstPage_failsInsteadOfReadingNothing() {
+        RestGenericItemReader reader = openedReader("{\"items\":[{\"id\":\"1\"}]}");
+
+        assertThatThrownBy(reader::read)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("'$.data'")
+                .hasMessageContaining("path not found in the first response");
+    }
+
+    @Test
+    void read_dataPathOnAScalar_fails() {
+        RestGenericItemReader reader = openedReader("{\"data\":\"error\"}");
+
+        assertThatThrownBy(reader::read)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("expected an array or an object, got String");
+    }
+
+    @Test
+    void read_emptyOrNullData_endsWithoutError() throws Exception {
+        assertThat(openedReader("{\"data\":[]}").read()).isNull();
+        assertThat(openedReader("{\"data\":null}").read()).isNull();
+    }
+
+    @Test
+    void read_dataPathMissingFromLaterPage_endsTheReading() throws Exception {
+        SourceConfig config = sourceConfig("https://api.example.com/orders");
+        config.getRest().getPagination().setStrategy("PAGE_SIZE");
+        config.getRest().getPagination().setPageSize(1);
+        RestGenericItemReader reader = reader(config, Map.of());
+        server.expect(requestTo("https://api.example.com/orders?page=0&size=1"))
+                .andRespond(withSuccess("{\"data\":[{\"id\":\"1\"}]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://api.example.com/orders?page=1&size=1"))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+        reader.open(new ExecutionContext());
+
+        assertThat(reader.read().getString("id")).isEqualTo("1");
+        assertThat(reader.read()).isNull();
+        server.verify();
+    }
+
     // ── close() ───────────────────────────────────────────────────────────────
 
     @Test

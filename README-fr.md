@@ -974,9 +974,9 @@ public class GsbatchEndpoint {
 **Cause :** Job parameter non fourni en ligne de commande.
 **Solution :** Ajouter `status=NEW` aux paramètres du job.
 
-### `JsonPath '$.data.orders' returned null`
+### `Failed to extract items from JSON response using path '...'`
 
-**Cause :** Le JsonPath ne correspond pas à la structure JSON réelle.
+**Cause :** `dataPath` ne correspond pas à la première réponse, ou ne désigne ni un tableau ni un objet. Une liste vide ou `null` reste acceptée.
 **Solution :**
 1. Appeler l'API avec `curl` ou Postman pour voir la réponse brute (gsbatch ne la logge pas)
 2. Tester le JsonPath sur cette réponse
@@ -1043,6 +1043,11 @@ rest:
 ---
 
 ## 11. Migration
+
+### De la 3.0.0 à la 3.0.1
+
+- **REST** : si `dataPath` est introuvable dans la première réponse, ou désigne une valeur simple, le job échoue. La 3.0.0 réussissait avec 0 ligne et un avertissement : un flux mal configuré peut donc se mettre à échouer.
+- **SQL** : un `:` entre guillemets ou en commentaire n'est plus pris pour un paramètre (`'HH24:MI:SS'`).
 
 ### De la 2.0 à la 3.0
 
